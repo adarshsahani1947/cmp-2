@@ -77,7 +77,13 @@
         <span class="cbt-perf-circle is-rose" aria-hidden="true">🏅</span>
         <div>
           <div class="cbt-perf-val tabular-nums"><strong>{{ ps.rank or 1 }}</strong> <span class="cbt-perf-of">/ {{ ps.total_candidates or 1 }}</span></div>
-          <div class="cbt-perf-lbl">Rank</div>
+          <div class="cbt-perf-lbl">
+            {% if ps.is_reattempt %}
+              Rank <span title="Benchmark rank against official 1st attempts; reattempts do not enter the leaderboard">(Reattempt)</span>
+            {% else %}
+              Rank
+            {% endif %}
+          </div>
         </div>
       </div>
       <div class="cbt-perf-item">
@@ -354,8 +360,13 @@
     <section class="cmp-card cbt-section-card" style="margin-bottom:0;">
       <div class="cmp-card-title">
         <h2>Top Rankers</h2>
-        <span class="cmp-badge">{{ (ps.top_rankers or [])|length }} Shown</span>
+        <span class="cmp-badge" title="Official leaderboard ranks 1st attempts only">1st Attempt Only &bull; {{ (ps.top_rankers or [])|length }} Shown</span>
       </div>
+      {% if ps.is_reattempt %}
+      <div style="font-size:0.78rem;color:var(--text-secondary);margin:-6px 0 10px;">
+        Note: Official Top Rankers are based on <strong>Attempt #1 only</strong>. Your reattempt shows your benchmark rank above without altering the official leaderboard.
+      </div>
+      {% endif %}
       {% if ps.top_rankers %}
       <ol class="cbt-ranker-list">
         {% for r in ps.top_rankers %}
@@ -363,14 +374,14 @@
           <span class="cbt-ranker-pos tabular-nums">{{ r.rank }}.</span>
           <span class="cbt-ranker-avatar" aria-hidden="true">{{ (r.name or 'C')[:1]|upper }}</span>
           <div class="cbt-ranker-info">
-            <div class="cbt-ranker-name">{{ r.name }}{% if r.is_me %} <span class="cmp-badge cmp-badge-primary">You</span>{% endif %}</div>
+            <div class="cbt-ranker-name">{{ r.name }}{% if r.is_me %} <span class="cmp-badge cmp-badge-primary">{{ 'You (1st)' if ps.is_reattempt else 'You' }}</span>{% endif %}</div>
             <div class="cbt-ranker-score tabular-nums">{{ r.score }}/{{ r.max_marks|int }} &bull; {{ r.accuracy_pct }}% acc</div>
           </div>
         </li>
         {% endfor %}
       </ol>
       {% else %}
-        <div class="cmp-empty" style="padding:20px;">No peer rankers available yet.</div>
+        <div class="cmp-empty" style="padding:20px;">No 1st-attempt rankers available yet.</div>
       {% endif %}
     </section>
   </div>

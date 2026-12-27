@@ -212,3 +212,103 @@ def test_solutions_respects_hidden_visibility_and_last_question_modal(exam_env):
     # Max attempts == 1 reached -> pre_exam_instructions redirects cleanly back to student hub
     r_pre = c_stu.get(f"/mocktest/pre-exam/{tid}", follow_redirects=False)
     assert r_pre.status_code == 302
+
+
+def test_reattempt_never_seeds_top_rankers_or_topper_but_still_shows_rank(exam_env):
+    """
+    STRICT LEADERBOARD RULE:
+    - Only Attempt #1 seeds the official Top Rankers list, Topper comparison, and cohort average/median.
+    - Reattempting a test (Attempt #2+) with a higher score must NEVER place the reattempt as Topper
+      or duplicate the candidate on Top Rankers, while still displaying the reattempt's benchmark rank.
+    """
+    from app.database.schema import get_db_connection
+    from app.core.security import hash_password
+
+    app, adm_id, s1_id = exam_env
+    # Add a second student who beats s1 on Attempt #1
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            "INSERT INTO students (username, password_hash, name, school_class, batch, roll_number, admission_number, dob, address_line, status) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            ("s_topper", hash_password("Student#2026"), "Priya Topper", "Class 12", "Morning", "202", "26102", "2008-06-15", "Banwaripur", "Active"),
+        )
+        s2_id = conn.execute("SELECT id FROM students WHERE username='s_topper'").fetchone()["id"]
+        conn.commit()
+    finally:
+        conn.close()
+
+    c_adm = app.test_client()
+    c_s1 = app.test_client()
+    c_s2 = app.test_client()
+    _login(c_adm, "admin", adm_id, "adm_ea", "Admin")
+    _login(c_s1, "student", s1_id, "s_ana", "Rohan Kumar")
+    _login(c_s2, "student", s2_id, "s_topper", "Priya Topper")
+
+    tid, q1, q2 = _seed_test(c_adm, exp_vis="immediate", max_attempts=3)
+
+    # 1. Priya (s2) Attempt #1 -> Q1 right (+4), Q2 unattempted = 4.0 / 8.0
+    r_s2_start = c_s2.post(f"/mocktest/api/tests/{tid}/start", json={"selected_lang": "en"})
+    assert r_s2_start.status_code in (200, 201)
+    uid_s2_a1 = r_s2_start.get_json()["data"]["attempt_uid"]
+    c_s2.post(f"/mocktest/api/attempts/{uid_s2_a1}/answer", json={"question_id": q1, "selected_options": ["A"]})
+    r_s2_sub = c_s2.post(f"/mocktest/api/attempts/{uid_s2_a1}/submit", json={})
+    assert r_s2_sub.status_code == 200
+
+    # 2. Rohan (s1) Attempt #1 -> Q1 wrong (-1), Q2 unattempted = -1.0 / 8.0
+    r_s1_start1 = c_s1.post(f"/mocktest/api/tests/{tid}/start", json={"selected_lang": "en"})
+    assert r_s1_start1.status_code in (200, 201)
+    uid_s1_a1 = r_s1_start1.get_json()["data"]["attempt_uid"]
+    c_s1.post(f"/mocktest/api/attempts/{uid_s1_a1}/answer", json={"question_id": q1, "selected_options": ["B"]})
+    r_s1_sub1 = c_s1.post(f"/mocktest/api/attempts/{uid_s1_a1}/submit", json={})
+    assert r_s1_sub1.status_code == 200
+
+    # 3. Rohan (s1) Attempt #2 (Reattempt) -> BOTH right = 8.0 / 8.0 (higher than Priya's 4.0!)
+    r_s1_start2 = c_s1.post(f"/mocktest/api/tests/{tid}/start", json={"selected_lang": "en"})
+    assert r_s1_start2.status_code in (200, 201)
+    uid_s1_a2 = r_s1_start2.get_json()["data"]["attempt_uid"]
+    c_s1.post(f"/mocktest/api/attempts/{uid_s1_a2}/answer", json={"question_id": q1, "selected_options": ["A"]})
+    c_s1.post(f"/mocktest/api/attempts/{uid_s1_a2}/answer", json={"question_id": q2, "selected_options": ["B"]})
+    r_s1_sub2 = c_s1.post(f"/mocktest/api/attempts/{uid_s1_a2}/submit", json={})
+    assert r_s1_sub2.status_code == 200
+
+    # Inspect Attempt #2 analytics via API
+    from app.modules.examinations.engine import analytics as mt_analytics
+    data_a2, err_a2, code_a2 = mt_analytics.get_attempt_result_and_review(uid_s1_a2, "student", s1_id)
+    assert code_a2 == 200 and not err_a2 and data_a2
+
+    ps = data_a2["peer_stats"]
+    cwt = data_a2["compare_with_topper"]
+
+    # Leaderboard must ONLY contain Attempt #1 entries (2 candidates, NEVER 3, NEVER Rohan's 8.0!)
+    assert ps["total_candidates"] == 2
+    assert len(ps["top_rankers"]) == 2
+    assert ps["top_rankers"][0]["name"] == "Priya Topper"
+    assert ps["top_rankers"][0]["score"] == 4.0
+    assert ps["top_rankers"][1]["name"] == "Rohan Kumar"
+    assert ps["top_rankers"][1]["score"] == -1.0
+
+    # Official Topper in Compare with Topper stays Priya (4.0), while "You" shows Attempt #2's 8.0
+    assert cwt["topper"]["name"] == "Priya Topper"
+    assert cwt["topper"]["score"] == 4.0
+    assert cwt["you"]["score"] == 8.0
+
+    # Reattempt STILL shows its benchmark rank (1 / 2) marked as reattempt (not official)
+    assert ps["rank"] == 1
+    assert ps["is_reattempt"] is True
+    assert ps["rank_is_official"] is False
+
+    # Rendered HTML shows Rank (Reattempt) and 1st Attempt Only notice
+    r_html = c_s1.get(f"/mocktest/result/{uid_s1_a2}")
+    assert r_html.status_code == 200
+    body = r_html.get_data(as_text=True)
+    assert "1st Attempt Only" in body
+    assert "(Reattempt)" in body
+    assert "Priya Topper" in body
+
+    # Also verify Attempt #1 still shows official Rank 2 / 2
+    data_a1, err_a1, code_a1 = mt_analytics.get_attempt_result_and_review(uid_s1_a1, "student", s1_id)
+    assert code_a1 == 200 and not err_a1
+    assert data_a1["peer_stats"]["rank"] == 2
+    assert data_a1["peer_stats"]["total_candidates"] == 2
+    assert data_a1["peer_stats"]["rank_is_official"] is True
+    assert data_a1["peer_stats"]["is_reattempt"] is False

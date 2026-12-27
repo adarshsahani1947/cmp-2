@@ -138,22 +138,45 @@ def get_attempt_result_and_review(
             ).fetchall()
         ]
 
-        # Real DB-backed peer analytics: Score distribution, Average, Median & Top Rankers
-        all_scores_rows = conn.execute(
+        # Real DB-backed peer analytics: Official Leaderboard, Average, Median & Top Rankers
+        # STRICT RULE: Only Attempt #1 (first full attempt per candidate) seeds the official
+        # leaderboard, Top Rankers, Topper comparison, Average/Median & Marks Distribution.
+        # Reattempts (Attempt #2+) still display their benchmark rank against the 1st-attempt
+        # cohort, but NEVER enter or overwrite the official Top Rankers / Topper list.
+        raw_first_rows = conn.execute(
             """
             SELECT r.total_score, r.max_marks, r.accuracy_pct, r.time_taken_sec,
                    r.correct_count, r.incorrect_count, r.unattempted_count,
                    COALESCE(NULLIF(a.candidate_name, ''), NULLIF(a.user_name, ''), 'Candidate') AS disp_name,
-                   a.user_role, a.user_id, a.attempt_uid
+                   a.user_role, a.user_id, a.attempt_uid, a.attempt_number,
+                   COALESCE(a.candidate_admission_no, '') AS candidate_admission_no
             FROM mock_test_results r
             JOIN mock_test_attempts a ON a.id = r.attempt_id
-            WHERE r.test_id = ? AND a.is_practice_incorrect = 0
-            ORDER BY r.total_score DESC, r.time_taken_sec ASC
+            WHERE r.test_id = ?
+              AND a.is_practice_incorrect = 0
+              AND a.attempt_number = 1
+              AND a.status IN ('submitted', 'auto_submitted')
+            ORDER BY r.total_score DESC, r.time_taken_sec ASC, a.id ASC
             """,
             (int(att["test_id"]),),
         ).fetchall()
 
-        # Per-question peer accuracy (% answered correctly) & average time spent (real DB only)
+        # Extra safety deduplication: at most one 1st-attempt leaderboard entry per candidate
+        all_scores_rows = []
+        _seen_candidates = set()
+        for rr in raw_first_rows:
+            adm = str(rr["candidate_admission_no"] or "").strip()
+            ckey = (
+                f"adm:{adm}"
+                if adm
+                else f"{str(rr['user_role'] or '').lower()}:{int(rr['user_id'] or 0)}"
+            )
+            if ckey in _seen_candidates:
+                continue
+            _seen_candidates.add(ckey)
+            all_scores_rows.append(rr)
+
+        # Per-question peer accuracy (% answered correctly) & average time spent (1st attempts only)
         q_acc_rows = conn.execute(
             """
             SELECT ans.question_id,
@@ -164,6 +187,7 @@ def get_attempt_result_and_review(
             WHERE a.test_id = ?
               AND a.status IN ('submitted', 'auto_submitted')
               AND a.is_practice_incorrect = 0
+              AND a.attempt_number = 1
             GROUP BY ans.question_id
             """,
             (int(att["test_id"]),),
@@ -185,6 +209,7 @@ def get_attempt_result_and_review(
             WHERE a.test_id = ?
               AND a.status IN ('submitted', 'auto_submitted')
               AND a.is_practice_incorrect = 0
+              AND a.attempt_number = 1
             GROUP BY v.question_id
             """,
             (int(att["test_id"]),),
@@ -231,9 +256,26 @@ def get_attempt_result_and_review(
         peer_median = round((sorted_s[mid] if len(sorted_s) % 2 == 1 else (sorted_s[mid - 1] + sorted_s[mid]) / 2.0), 2)
     else:
         peer_median = my_score
-    my_rank = 1 + sum(1 for sc in peer_scores if sc > my_score)
+    is_first_attempt = (int(att.get("attempt_number") or 1) == 1) and (int(att.get("is_practice_incorrect") or 0) == 0)
+    my_time_sec = int(res.get("time_taken_sec") or 0)
+    if is_first_attempt and all_scores_rows:
+        my_rank = 1 + sum(
+            1
+            for r in all_scores_rows
+            if (float(r["total_score"]) > my_score)
+            or (
+                float(r["total_score"]) == my_score
+                and int(r["time_taken_sec"] or 0) < my_time_sec
+                and str(r["attempt_uid"]) != str(att["attempt_uid"])
+            )
+        )
+    else:
+        # Reattempt / practice drill: compute benchmark rank against official 1st-attempt cohort
+        # without inserting this reattempt into the official leaderboard or Top Rankers.
+        my_rank = 1 + sum(1 for sc in peer_scores if sc > my_score)
     total_candidates = max(1, len(peer_scores))
-    percentile = round(((total_candidates - my_rank + 1) / total_candidates) * 100.0, 1)
+    my_rank_clamped = min(my_rank, total_candidates)
+    percentile = round(((total_candidates - my_rank_clamped + 1) / total_candidates) * 100.0, 1)
 
     # Marks distribution buckets (6 clean intervals for SVG line chart)
     num_buckets = 6
@@ -299,6 +341,7 @@ def get_attempt_result_and_review(
         topper_stats = dict(you_stats, name=str(att.get("candidate_name") or att.get("user_name") or "Candidate"))
         avg_stats = dict(you_stats)
 
+    cur_adm = str(att.get("candidate_admission_no") or "").strip()
     top_rankers = [
         {
             "rank": idx + 1,
@@ -306,7 +349,16 @@ def get_attempt_result_and_review(
             "score": round(float(r["total_score"]), 2),
             "max_marks": round(float(r["max_marks"]), 2),
             "accuracy_pct": round(float(r["accuracy_pct"]), 1),
-            "is_me": str(r["attempt_uid"]) == str(att["attempt_uid"]),
+            "attempt_number": int(r["attempt_number"] or 1),
+            "is_me": (
+                str(r["attempt_uid"]) == str(att["attempt_uid"])
+                or (
+                    str(r["user_role"]) == str(att["user_role"])
+                    and int(r["user_id"] or 0) == int(att["user_id"] or 0)
+                    and int(att["user_id"] or 0) > 0
+                )
+                or (bool(cur_adm) and str(r["candidate_admission_no"] or "").strip() == cur_adm)
+            ),
         }
         for idx, r in enumerate(all_scores_rows[:10])
     ]
@@ -530,6 +582,8 @@ def get_attempt_result_and_review(
             "rank": my_rank,
             "total_candidates": total_candidates,
             "percentile": percentile,
+            "rank_is_official": is_first_attempt,
+            "is_reattempt": not is_first_attempt,
             "average_score": peer_avg,
             "median_score": peer_median,
             "distribution": dist_buckets,
