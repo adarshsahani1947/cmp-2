@@ -13,11 +13,27 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json as _json
 import secrets as py_secrets
 import time
 from functools import wraps
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
+
+
+def safe_json_for_script(obj: Any) -> str:
+    """
+    Serialize JSON safely for embedding inside `<script type="application/json">...|safe</script>`.
+    Escapes `<`, `>`, `&`, and JS line separators to prevent `</script>` tag breakout (Stored XSS).
+    """
+    raw = _json.dumps(obj, ensure_ascii=False)
+    return (
+        raw.replace("&", "\\u0026")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
 
 from flask import current_app, flash, g, jsonify, redirect, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash

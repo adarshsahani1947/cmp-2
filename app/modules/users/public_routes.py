@@ -816,8 +816,8 @@ def reset_password_confirm() -> Any:
     ctx = session.get("reset_pw_ctx")
     if not isinstance(ctx, dict) or not ctx.get("verified") or float(ctx.get("exp") or 0) < time.time():
         return jsonify({"ok": False, "error": "Please complete OTP verification first."}), 400
-    if len(new_pw) < 6:
-        return jsonify({"ok": False, "error": "New password must be at least 6 characters."}), 400
+    if len(new_pw) < 8:
+        return jsonify({"ok": False, "error": "New password must be at least 8 characters."}), 400
     if new_pw != confirm_pw:
         return jsonify({"ok": False, "error": "Passwords do not match."}), 400
 

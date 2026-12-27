@@ -1573,12 +1573,21 @@ def teacher_profile() -> Any:
             new_pw = (request.form.get("new_password") or "").strip()
             pw_hash = tchr["password_hash"]
             if new_pw:
-                if len(new_pw) < 6:
-                    flash("Password must be at least 6 characters.", "danger")
+                if len(new_pw) < 8:
+                    flash("Password must be at least 8 characters.", "danger")
                     return redirect(url_for("teacher.teacher_profile"))
                 pw_hash = hash_password(new_pw)
-                from app.core.sessions import revoke_all_user_web_sessions
-                revoke_all_user_web_sessions("teacher", tid)
+                from app.core.sessions import create_server_session
+                new_sid = create_server_session(
+                    "teacher",
+                    tid,
+                    ip_addr=(request.remote_addr or ""),
+                    user_agent=(request.headers.get("User-Agent") or ""),
+                    revoke_others=True,
+                    conn=conn,
+                )
+                if new_sid:
+                    session["teacher_sid"] = new_sid
 
             conn.execute(
                 """

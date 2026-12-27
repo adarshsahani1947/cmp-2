@@ -466,8 +466,8 @@ def developer_console() -> Any:
                 target_username = (request.form.get("target_username") or "").strip()
                 new_pw = (request.form.get("new_password") or "").strip()
                 tbl = ROLE_TABLE_MAP.get(target_role)
-                if not tbl or target_role not in ("admin", "teacher", "student") or not target_username or len(new_pw) < 6:
-                    flash("Provide valid role (admin/teacher/student), username, and password (min 6 chars).", "danger")
+                if not tbl or target_role not in ("admin", "teacher", "student") or not target_username or len(new_pw) < 8:
+                    flash("Provide valid role (admin/teacher/student), username, and password (min 8 chars).", "danger")
                 else:
                     row = conn.execute(f"SELECT id, username FROM {tbl} WHERE LOWER(TRIM(username))=LOWER(?)", (target_username,)).fetchone()
                     if not row:

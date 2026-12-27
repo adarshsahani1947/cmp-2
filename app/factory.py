@@ -251,13 +251,14 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
         response.headers.setdefault(
             "Content-Security-Policy",
             "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://esm.run https://cdn.jsdelivr.net; "
+            "script-src 'self' 'unsafe-inline'; "
             "worker-src 'self' blob:; "
             "style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data: blob:; "
             "media-src 'self' blob:; "
             "font-src 'self' data:; "
-            "connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://*.xethub.hf.co https://raw.githubusercontent.com https://github.com https://objects.githubusercontent.com https://esm.run https://cdn.jsdelivr.net; "
+            "connect-src 'self'; "
+            "object-src 'none'; "
             "frame-ancestors 'self'; "
             "base-uri 'self'; "
             "form-action 'self';",

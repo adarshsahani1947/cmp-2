@@ -491,3 +491,81 @@ def test_vidyaai_copilot_student_isolation_and_guest_exam_lock(portal_env):
     assert "Password updated successfully" in r_ok_pw.get_data(as_text=True)
     with c_s1.session_transaction() as sess:
         assert str(sess.get("student_sid") or "").startswith("ws_")
+
+
+def test_xss_script_breakout_ssrf_and_csp_hardening(portal_env):
+    """
+    Verify defensive security fixes from automated audit:
+    1. `safe_json_for_script` escapes `</script>` breakout payloads in CBT Exam Runner HTML.
+    2. VidyaAI SSRF guard blocks `file://`, `http://`, localhost, loopback, RFC1918 & cloud metadata IPs.
+    3. Tightened Content-Security-Policy enforces `object-src 'none'` and removes leftover external script hosts.
+    """
+    from app.core.security import safe_json_for_script
+    from app.modules.ai_assistant.server_ai import _is_safe_outbound_https_url
+
+    # 1. Script-tag breakout escaping
+    xss_payload = '</script><script>alert("XSS")</script>'
+    escaped = safe_json_for_script({"q": xss_payload})
+    assert "</script>" not in escaped
+    assert "\\u003c/script\\u003e" in escaped
+
+    # Verify live CBT Runner HTML escapes question text containing `</script>`
+    app = portal_env["app"]
+    c_adm = app.test_client()
+    _login_session(c_adm, "admin", portal_env["admin_id"], "adm_sec", "Admin")
+    rq = c_adm.post("/mocktest/api/questions", json={
+        "question_text_en": f"Evaluate {xss_payload} safely",
+        "subject": "CS",
+        "topic": "Security",
+        "pos_marks": 4,
+        "neg_marks": 1,
+        "options": [
+            {"option_key": "A", "option_text_en": "Safe", "is_correct": True},
+            {"option_key": "B", "option_text_en": "Unsafe", "is_correct": False},
+            {"option_key": "C", "option_text_en": "None", "is_correct": False},
+            {"option_key": "D", "option_text_en": "Both", "is_correct": False},
+        ],
+    })
+    assert rq.status_code == 201
+    qid = rq.get_json()["data"]["id"]
+    rt = c_adm.post("/mocktest/api/tests", json={
+        "title": "XSS Escape Security Test",
+        "category_code": "BSSC",
+        "duration_minutes": 15,
+        "status": "published",
+        "question_ids": [qid],
+    })
+    assert rt.status_code == 201
+    tid = rt.get_json()["data"]["id"]
+
+    c_stu = app.test_client()
+    _login_session(c_stu, "student", portal_env["s1_id"], "stu_one", "Aarav Sharma")
+    r_take = c_stu.get(f"/mocktest/take/{tid}?lang=en")
+    assert r_take.status_code == 200
+    html = r_take.get_data(as_text=True)
+    assert '<script>alert("XSS")</script>' not in html
+    assert "\\u003c/script\\u003e" in html
+
+    # 2. SSRF & arbitrary URL scheme guard
+    dangerous_urls = [
+        "file:///etc/passwd",
+        "ftp://example.com/file",
+        "http://en.wikipedia.org/api/rest_v1/page/summary/India",
+        "https://localhost/admin",
+        "https://127.0.0.1:8080/internal",
+        "https://169.254.169.254/latest/meta-data/",
+        "https://10.0.0.1/secret",
+        "https://192.168.1.1/router",
+        "https://[::1]/local",
+        "https://user:pass@en.wikipedia.org/test",
+    ]
+    for bad in dangerous_urls:
+        assert _is_safe_outbound_https_url(bad) is False, f"SSRF guard failed to block: {bad}"
+
+    # 3. Tightened CSP header check
+    r_home = c_stu.get("/health")
+    csp = r_home.headers.get("Content-Security-Policy", "")
+    assert "object-src 'none'" in csp
+    assert "wasm-unsafe-eval" not in csp
+    assert "huggingface.co" not in csp
+    assert "esm.run" not in csp

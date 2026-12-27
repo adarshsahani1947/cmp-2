@@ -3308,12 +3308,21 @@ def admin_profile() -> Any:
 
             pw_hash = adm["password_hash"]
             if new_pw:
-                if len(new_pw) < 6:
-                    flash("New password must be at least 6 characters.", "danger")
+                if len(new_pw) < 8:
+                    flash("New password must be at least 8 characters.", "danger")
                     return redirect(url_for("admin.admin_profile"))
                 pw_hash = hash_password(new_pw)
-                from app.core.sessions import revoke_all_user_web_sessions
-                revoke_all_user_web_sessions("admin", aid)
+                from app.core.sessions import create_server_session
+                new_sid = create_server_session(
+                    "admin",
+                    aid,
+                    ip_addr=(request.remote_addr or ""),
+                    user_agent=(request.headers.get("User-Agent") or ""),
+                    revoke_others=True,
+                    conn=conn,
+                )
+                if new_sid:
+                    session["admin_sid"] = new_sid
 
             now_str = now_in_timezone().strftime("%Y-%m-%d %H:%M:%S")
             conn.execute(

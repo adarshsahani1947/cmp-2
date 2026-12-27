@@ -593,11 +593,12 @@ def take_test_view(test_id: int) -> Any:
             # Strip ?resume=1 from URL so refreshing after pause won't auto-resume!
             return redirect(url_for("mocktest.take_test_view", test_id=test_id))
     dash_url = url_for("mocktest.guest_exam_tests") if actor.get("is_guest") else url_for("mocktest.student_dashboard")
+    from app.core.security import safe_json_for_script
     return render_template(
         "mocktest/exam_runner.html",
         actor=actor,
         attempt_state=state,
-        attempt_state_json=json.dumps(state, ensure_ascii=False),
+        attempt_state_json=safe_json_for_script(state),
         result_url_base=url_for("mocktest.result_view", attempt_uid="__UID__"),
         dashboard_url=dash_url,
     )
@@ -631,12 +632,13 @@ def result_view(attempt_uid: str) -> Any:
             "analytics_url": url_for("mocktest.result_view", attempt_uid=attempt_uid),
             "back_tests_url": back_tests_url,
         }
+        from app.core.security import safe_json_for_script
         return render_template(
             "mocktest/result_solutions.html",
             actor=actor,
             result=data,
             back_tests_url=back_tests_url,
-            result_json=json.dumps(sol_payload, ensure_ascii=False),
+            result_json=safe_json_for_script(sol_payload),
         )
     return render_template(
         "mocktest/result_review.html",

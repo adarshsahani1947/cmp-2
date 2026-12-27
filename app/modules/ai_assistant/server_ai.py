@@ -284,14 +284,60 @@ def build_google_links(query: str) -> Dict[str, str]:
     }
 
 
+def _is_safe_outbound_https_url(url: str) -> bool:
+    """
+    Strict SSRF & URL-scheme guard for server-side outbound HTTP calls.
+    Allows ONLY `https://` public internet hosts; blocks `file://`, `ftp://`, `http://`,
+    embedded credentials, `localhost`, RFC1918 private networks, loopback, and cloud metadata IPs.
+    """
+    import ipaddress
+    import socket
+
+    raw = str(url or "").strip()
+    if not raw or len(raw) > 2048:
+        return False
+    try:
+        parsed = urllib.parse.urlsplit(raw)
+    except Exception:
+        return False
+    if parsed.scheme.lower() != "https":
+        return False
+    if parsed.username or parsed.password:
+        return False
+    host = (parsed.hostname or "").strip().lower()
+    if not host or host == "localhost" or host.endswith((".local", ".internal", ".localhost")):
+        return False
+    try:
+        # Direct IP literal check first
+        ip_obj = ipaddress.ip_address(host)
+        return bool(ip_obj.is_global)
+    except ValueError:
+        pass
+    try:
+        port = parsed.port or 443
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        if not infos:
+            return False
+        for info in infos:
+            addr_str = info[4][0]
+            ip_obj = ipaddress.ip_address(addr_str)
+            if not ip_obj.is_global:
+                return False
+        return True
+    except Exception:
+        return False
+
+
 def _http_get_json(url: str, timeout: float = 4.5) -> Optional[Any]:
+    if not _is_safe_outbound_https_url(url):
+        return None
     req = urllib.request.Request(
         url,
         headers={"User-Agent": _HTTP_UA, "Accept": "application/json"},
         method="GET",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310
             if resp.status != 200:
                 return None
             raw = resp.read(262_144)
@@ -301,6 +347,8 @@ def _http_get_json(url: str, timeout: float = 4.5) -> Optional[Any]:
 
 
 def _http_post_json(url: str, payload: Dict[str, Any], headers: Dict[str, str], timeout: float = 10.0) -> Optional[Any]:
+    if not _is_safe_outbound_https_url(url):
+        return None
     merged = {"Content-Type": "application/json", "User-Agent": _HTTP_UA}
     merged.update(headers)
     req = urllib.request.Request(
@@ -310,7 +358,7 @@ def _http_post_json(url: str, payload: Dict[str, Any], headers: Dict[str, str], 
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310
             if resp.status != 200:
                 return None
             raw = resp.read(327_680)
