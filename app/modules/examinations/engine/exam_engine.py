@@ -129,6 +129,8 @@ def _build_sanitized_questions_for_client(snapshot: Dict[str, Any], q_order: Lis
             "match_pairs_json": q.get("match_pairs_json", ""),
             "table_en_json": q.get("table_en_json", ""),
             "table_hi_json": q.get("table_hi_json", ""),
+            "tables": q.get("tables") or [],
+            "figures": [f for f in (q.get("figures") or []) if f.get("figure_role") != "solution"],
             "math_enabled": bool(q.get("math_enabled")),
             "options": clean_opts,
         })

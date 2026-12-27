@@ -73,7 +73,7 @@
   function renderTableHtml(rawJson, mathEnabled) {
     if (!rawJson) return '';
     try {
-      var tbl = JSON.parse(rawJson);
+      var tbl = (typeof rawJson === 'string') ? JSON.parse(rawJson) : rawJson;
       if (!tbl || !Array.isArray(tbl.rows)) return '';
       var fmtCell = function (val) {
         var s = String(val || '');
@@ -93,6 +93,39 @@
     } catch (e) {
       return '';
     }
+  }
+
+  function renderRelationalMediaHtml(q) {
+    var html = '';
+    var figs = Array.isArray(q.figures) ? q.figures : [];
+    var stemFigs = figs.filter(function (f) { return !f.placement || f.placement === 'question' || f.placement === 'passage'; });
+    if (stemFigs.length) {
+      stemFigs.forEach(function (f) {
+        var src = safeUrl(f.src || f.figure_src);
+        if (!src) return;
+        var cap = (activeLang === 'hi' && f.caption_hi) ? f.caption_hi : (f.caption_en || f.alt_text || '');
+        html += '<figure class="cbt-qfig"><img class="cbt-qimg" src="' + esc(src) + '" alt="' + esc(f.alt_text || 'Question diagram') + '" />';
+        if (cap) html += '<figcaption class="cbt-qfig-cap">' + esc(cap) + '</figcaption>';
+        html += '</figure>';
+      });
+    } else {
+      var img = safeUrl(q.image_url);
+      if (img) html += '<img class="cbt-qimg" src="' + esc(img) + '" alt="Question diagram" />';
+    }
+    var tables = Array.isArray(q.tables) ? q.tables : [];
+    if (tables.length) {
+      var matching = tables.filter(function (t) { return (t.lang || 'en') === activeLang; });
+      var chosen = matching.length ? matching : tables.filter(function (t) { return (t.lang || 'en') === 'en'; });
+      if (!chosen.length) chosen = tables;
+      chosen.forEach(function (t) {
+        if (t.title) html += '<div class="cbt-qtable-title">' + esc(t.title) + '</div>';
+        html += renderTableHtml(t, q.math_enabled);
+      });
+    } else {
+      var tbl = (activeLang === 'hi' && q.table_hi_json) ? q.table_hi_json : (q.table_en_json || q.table_hi_json || '');
+      html += renderTableHtml(tbl, q.math_enabled);
+    }
+    return html;
   }
 
   function qCategory(q) {
@@ -233,12 +266,7 @@
         if (pb) pb.innerHTML = renderRich(pText, q.math_enabled);
         var pm = document.getElementById('solPassageMedia');
         if (pm) {
-          var pmHtml = '';
-          var pImg = safeUrl(q.image_url);
-          if (pImg) pmHtml += '<img class="cbt-qimg" src="' + esc(pImg) + '" alt="Passage diagram" />';
-          var pTbl = (activeLang === 'hi' && q.table_hi_json) ? q.table_hi_json : (q.table_en_json || q.table_hi_json || '');
-          pmHtml += renderTableHtml(pTbl, q.math_enabled);
-          pm.innerHTML = pmHtml;
+          pm.innerHTML = renderRelationalMediaHtml(q);
         }
       }
     }
@@ -252,12 +280,7 @@
       if (hasPassage) {
         qMedia.innerHTML = '';
       } else {
-        var mHtml = '';
-        var img = safeUrl(q.image_url);
-        if (img) mHtml += '<img class="cbt-qimg" src="' + esc(img) + '" alt="Question diagram" />';
-        var tbl = (activeLang === 'hi' && q.table_hi_json) ? q.table_hi_json : (q.table_en_json || q.table_hi_json || '');
-        mHtml += renderTableHtml(tbl, q.math_enabled);
-        qMedia.innerHTML = mHtml;
+        qMedia.innerHTML = renderRelationalMediaHtml(q);
       }
     }
 

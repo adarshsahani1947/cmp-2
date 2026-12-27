@@ -56,18 +56,149 @@
   flex: 1;
 }
 
-/* ---- 2-Page Pre-Exam Gate (Screenshots #2, #3, #4) ---- */
+/* ---- Exam Category Explorer (Testbook-Inspired, Desktop Cards + Mobile Scroll Strip) ---- */
+.cbt-cat-explorer {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.cbt-cat-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-surface-alt);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 140ms ease, background 140ms ease, transform 120ms ease, box-shadow 140ms ease;
+}
+
+.cbt-cat-card:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  transform: translateY(-1px);
+}
+
+.cbt-cat-card.is-active {
+  border-color: var(--primary);
+  background: linear-gradient(135deg, rgba(94, 53, 242, 0.14), rgba(16, 185, 129, 0.08));
+  box-shadow: 0 6px 18px rgba(94, 53, 242, 0.16);
+}
+
+.cbt-cat-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  flex-shrink: 0;
+}
+
+.cbt-cat-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cbt-cat-text strong {
+  font-size: 0.86rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cbt-cat-text small {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cbt-subfilter-bar,
+.cbt-cat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 14px;
+}
+
+.cbt-cat-chip {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 120ms ease;
+}
+
+.cbt-cat-chip:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.cbt-cat-chip.is-active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+@media (max-width: 768px) {
+  .cbt-cat-explorer {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 8px;
+    padding-bottom: 4px;
+    margin-left: 0;
+    width: 100%;
+    -webkit-overflow-scrolling: touch;
+  }
+  .cbt-cat-card {
+    flex: 0 0 auto;
+    min-width: 160px;
+    padding: 9px 11px;
+  }
+  .cbt-subfilter-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+}
+
+/* ---- 2-Page Pre-Exam Gate (100dvh Locked — Zero Cutoff on Desktop & Mobile) ---- */
 .cbt-gate-shell {
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: var(--bg-surface);
 }
 
 .cbt-gate-header {
-  height: 60px;
+  height: 58px;
+  flex-shrink: 0;
   border-bottom: 1px solid var(--border-subtle);
-  padding: 0 22px;
+  padding: 0 20px;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -79,18 +210,50 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 260px;
   min-height: 0;
+  overflow: hidden;
+}
+
+.cbt-gate-col {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--border-subtle);
 }
 
 .cbt-gate-main {
-  padding: 26px 32px 92px;
+  flex: 1;
+  min-height: 0;
+  padding: 22px 28px 24px;
   overflow-y: auto;
   border-right: 1px solid var(--border-subtle);
+  -webkit-overflow-scrolling: touch;
+}
+
+.cbt-gate-col .cbt-gate-main {
+  border-right: 0;
+}
+
+.cbt-gate-ready-dock {
+  flex-shrink: 0;
+  padding: 12px 24px max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.06);
+}
+
+.cbt-gate-lang-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .cbt-gate-profile {
   padding: 36px 20px;
   text-align: center;
   background: var(--bg-canvas);
+  overflow-y: auto;
 }
 
 .cbt-avatar-lg {
@@ -109,18 +272,20 @@
 }
 
 .cbt-gate-footer {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 260px;
+  flex-shrink: 0;
   background: var(--bg-surface);
   border-top: 1px solid var(--border-subtle);
-  padding: 12px 24px;
+  padding: 12px 24px max(12px, env(safe-area-inset-bottom));
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   z-index: 40;
+}
+
+.cbt-gate-footer-inline {
+  padding: 0;
+  border-top: 0;
 }
 
 /* ---- 5-State Accessible Palette Symbols ---- */
@@ -214,14 +379,29 @@
   border: 1px solid #fff;
 }
 
-/* ---- Live CBT Runner (Screenshots #5, #6) ---- */
+/* ---- Live CBT Runner (100dvh Locked — Submit & Palette Always Reachable) ---- */
 .cbt-runner {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: var(--bg-surface);
   color: var(--text-primary);
+}
+
+.cbt-mobile-only { display: none !important; }
+.cbt-lbl-short { display: none; }
+.cbt-pal-backdrop { display: none; }
+
+.cbt-qfig {
+  margin: 8px 0 14px;
+}
+.cbt-qfig figcaption {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 4px;
+  font-style: italic;
 }
 
 .cbt-topbar {
@@ -533,15 +713,22 @@
 }
 
 .cbt-bottombar {
-  padding: 10px 18px;
+  padding: 10px 18px max(10px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--border-subtle);
   background: var(--bg-surface-alt);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 10px;
   flex-shrink: 0;
+}
+
+.cbt-bottombar-left {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
 }
 
 /* Mid-height Dark Collapse Chevron Handle (Screenshots #5, #6) */
@@ -581,6 +768,7 @@
   gap: 10px;
   font-weight: 700;
   font-size: 0.88rem;
+  flex-shrink: 0;
 }
 
 .cbt-pal-counts {
@@ -591,6 +779,7 @@
   font-size: 0.74rem;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
 }
 
 .cbt-pal-count-item {
@@ -614,25 +803,29 @@
   font-size: 0.76rem;
   font-weight: 800;
   text-transform: uppercase;
+  flex-shrink: 0;
 }
 
 .cbt-pal-grid {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 12px;
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 7px;
   align-content: start;
+  -webkit-overflow-scrolling: touch;
 }
 
 .cbt-pal-footer {
-  padding: 10px 12px;
+  padding: 10px 12px max(12px, env(safe-area-inset-bottom));
   background: var(--bg-surface);
   border-top: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .cbt-pal-footer-row {
@@ -667,18 +860,37 @@
 @media (max-width: 900px) {
   .cbt-gate-body { grid-template-columns: 1fr; }
   .cbt-gate-profile { display: none; }
-  .cbt-gate-footer { right: 0; }
+  .cbt-gate-col { border-right: 0; }
+  .cbt-gate-main { padding: 16px 16px 18px; border-right: 0; }
+  .cbt-gate-ready-dock { padding: 10px 14px max(10px, env(safe-area-inset-bottom)); }
+  .cbt-gate-footer { padding: 10px 14px max(10px, env(safe-area-inset-bottom)); }
+  .cbt-gate-footer-inline { padding: 0; }
+  .cbt-mobile-only { display: inline-flex !important; }
+  #cbtFullScreenBtn, .cbt-pal-handle { display: none !important; }
   .cbt-workspace { grid-template-columns: minmax(0, 1fr); }
+  .cbt-left { border-right: 0; }
+  .cbt-pal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.48);
+    z-index: 590;
+    display: none;
+  }
+  .cbt-workspace.is-mobile-palette-open .cbt-pal-backdrop {
+    display: block;
+  }
   .cbt-right {
     position: fixed;
-    top: 58px;
+    top: 0;
     right: 0;
     bottom: 0;
-    width: 290px;
-    z-index: 500;
+    height: 100vh;
+    height: 100dvh;
+    width: min(320px, 88vw);
+    z-index: 600;
     transform: translateX(100%);
     transition: transform var(--transition-med);
-    box-shadow: -8px 0 28px rgba(0, 0, 0, 0.18);
+    box-shadow: -8px 0 28px rgba(0, 0, 0, 0.24);
   }
   .cbt-workspace.is-mobile-palette-open .cbt-right {
     transform: translateX(0);
@@ -691,8 +903,8 @@
 @media (max-width: 640px) {
   .cbt-topbar {
     height: auto;
-    min-height: 54px;
-    padding: 8px 10px;
+    min-height: 50px;
+    padding: 7px 10px;
     gap: 6px;
     flex-wrap: wrap;
   }
@@ -704,25 +916,36 @@
   .cbt-topbar > div:last-child {
     flex: 1 1 100%;
     justify-content: space-between;
+    gap: 5px !important;
   }
-  #cbtFullScreenBtn { display: none !important; }
-  #cbtMobilePalBtn { display: inline-flex !important; }
   .cbt-timer-seg {
-    min-width: 24px;
-    padding: 3px 5px;
-    font-size: 0.78rem;
+    min-width: 22px;
+    padding: 3px 4px;
+    font-size: 0.76rem;
   }
   .cbt-qhead {
-    padding: 8px 12px;
+    padding: 7px 10px;
+    gap: 6px;
+    font-size: 0.78rem;
+  }
+  .cbt-lbl-full { display: none; }
+  .cbt-lbl-short { display: inline; }
+  .cbt-bottombar {
+    padding: 8px 8px max(8px, env(safe-area-inset-bottom));
     gap: 6px;
   }
-  .cbt-bottombar {
-    padding: 8px 10px;
-    gap: 6px;
+  .cbt-bottombar-left {
+    gap: 5px;
+    flex-wrap: nowrap;
   }
   .cbt-bottombar .cmp-btn {
-    padding: 7px 10px;
-    font-size: 0.76rem;
+    padding: 7px 9px;
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+  .cbt-save-btn {
+    padding: 8px 12px !important;
+    font-size: 0.78rem !important;
   }
 }
 
@@ -1443,13 +1666,13 @@
 @media (max-width: 900px) {
   .cbt-perf-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cbt-cutoff-chevrons { display: none; }
+  #solMobilePalBtn { display: inline-flex !important; }
+  #solPalToggleHandle { display: none !important; }
 }
 @media (max-width: 640px) {
   .cbt-perf-row { grid-template-columns: 1fr 1fr; gap: 10px; }
   .cbt-analysis-bar { padding: 10px 12px; }
   .cbt-qdist-stats { grid-template-columns: 1fr; }
-  #solMobilePalBtn { display: inline-flex !important; }
-  #solPalToggleHandle { display: none !important; }
   .sol-sections-bar { flex-wrap: wrap; }
   .sol-lang-wrap { margin-left: 0; }
   .sol-topbar-left { flex: 1 1 100%; }

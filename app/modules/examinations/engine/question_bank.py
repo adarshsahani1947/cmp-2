@@ -7,6 +7,7 @@ and delete safeguards.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -61,6 +62,210 @@ def _normalize_options(raw_options: List[Dict[str, Any]], q_type: str) -> Tuple[
     if q_type in ("single_mcq", "true_false", "match_following") and correct_count > 1:
         return [], "Single-correct question must have exactly one correct option."
     return normalized, None
+
+
+def _parse_table_struct(raw: Any) -> Optional[Dict[str, Any]]:
+    if not raw:
+        return None
+    parsed = raw
+    if isinstance(raw, str):
+        s = raw.strip()
+        if not s:
+            return None
+        try:
+            parsed = json.loads(s)
+        except Exception:
+            return None
+    if isinstance(parsed, list):
+        rows = [[str(c if c is not None else "").strip() for c in r] for r in parsed if isinstance(r, (list, tuple))]
+        if not rows:
+            return None
+        max_cols = max((len(r) for r in rows), default=2)
+        headers = ["List I", "List II"] if max_cols == 2 else [f"Column {i + 1}" for i in range(max_cols)]
+        return {"title": "", "headers": headers, "rows": rows}
+    if isinstance(parsed, dict):
+        rows = [
+            [str(c if c is not None else "").strip() for c in r]
+            for r in (parsed.get("rows") or [])
+            if isinstance(r, (list, tuple))
+        ]
+        if not rows:
+            return None
+        headers = [str(h if h is not None else "").strip() for h in (parsed.get("headers") or [])]
+        return {"title": str(parsed.get("title") or "").strip(), "headers": headers, "rows": rows}
+    return None
+
+
+def _sync_question_tables_and_figures(
+    conn: Any,
+    question_id: int,
+    *,
+    table_en_json: str = "",
+    table_hi_json: str = "",
+    tables: Optional[List[Dict[str, Any]]] = None,
+    image_url: str = "",
+    solution_image_url: str = "",
+    options: Optional[List[Dict[str, Any]]] = None,
+    figures: Optional[List[Dict[str, Any]]] = None,
+    now_iso: str = "",
+) -> None:
+    """Persist structured tables, table rows, and figures into dedicated relational Exam DB tables."""
+    ts = now_iso or utc_now_iso()
+    conn.execute("DELETE FROM mock_question_tables WHERE question_id = ?", (int(question_id),))
+    conn.execute("DELETE FROM mock_question_figures WHERE question_id = ?", (int(question_id),))
+
+    tbl_entries: List[Tuple[str, Dict[str, Any]]] = []
+    if isinstance(tables, list) and tables:
+        for t in tables:
+            if not isinstance(t, dict):
+                continue
+            lang = "hi" if str(t.get("lang") or "en").strip().lower() == "hi" else "en"
+            st = _parse_table_struct(t)
+            if st:
+                tbl_entries.append((lang, st))
+    else:
+        for lang, raw in (("en", table_en_json), ("hi", table_hi_json)):
+            st = _parse_table_struct(raw)
+            if st:
+                tbl_entries.append((lang, st))
+
+    for ord_idx, (lang, st) in enumerate(tbl_entries, start=1):
+        tcur = conn.execute(
+            """
+            INSERT INTO mock_question_tables (question_id, lang, title, headers_json, display_order, created_at_utc)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (int(question_id), lang, st.get("title", ""), json.dumps(st["headers"], ensure_ascii=False), ord_idx, ts),
+        )
+        tid = int(tcur.lastrowid)
+        for r_idx, cells in enumerate(st["rows"]):
+            conn.execute(
+                "INSERT INTO mock_question_table_rows (table_id, row_index, cells_json) VALUES (?, ?, ?)",
+                (tid, r_idx, json.dumps(cells, ensure_ascii=False)),
+            )
+
+    fig_entries: List[Dict[str, Any]] = []
+    if isinstance(figures, list) and figures:
+        for f in figures:
+            if not isinstance(f, dict):
+                continue
+            u = str(f.get("image_url") or f.get("data_uri") or f.get("url") or "").strip()
+            if not u:
+                continue
+            fig_entries.append({
+                "role": str(f.get("figure_role") or f.get("role") or "question").strip().lower(),
+                "option_key": str(f.get("option_key") or "").strip().upper(),
+                "caption_en": str(f.get("caption_en") or f.get("caption") or "").strip(),
+                "caption_hi": str(f.get("caption_hi") or "").strip(),
+                "image_url": u,
+            })
+    if image_url and not any(f["role"] == "question" and f["image_url"] == image_url for f in fig_entries):
+        fig_entries.insert(0, {"role": "question", "option_key": "", "caption_en": "", "caption_hi": "", "image_url": image_url})
+    if solution_image_url and not any(f["role"] == "solution" and f["image_url"] == solution_image_url for f in fig_entries):
+        fig_entries.append({"role": "solution", "option_key": "", "caption_en": "", "caption_hi": "", "image_url": solution_image_url})
+    for o in (options or []):
+        ou = str(o.get("image_url") or "").strip()
+        ok = str(o.get("option_key") or "").strip().upper()
+        if ou and not any(f["role"] == "option" and f["option_key"] == ok and f["image_url"] == ou for f in fig_entries):
+            fig_entries.append({"role": "option", "option_key": ok, "caption_en": "", "caption_hi": "", "image_url": ou})
+
+    for ord_idx, f in enumerate(fig_entries, start=1):
+        u = f["image_url"]
+        mime = u[5 : u.index(";")] if (u.startswith("data:") and ";" in u) else ""
+        conn.execute(
+            """
+            INSERT INTO mock_question_figures (
+                question_id, figure_role, option_key, caption_en, caption_hi, mime_type, image_url, display_order, created_at_utc
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (int(question_id), f["role"], f["option_key"], f["caption_en"], f["caption_hi"], mime, u, ord_idx, ts),
+        )
+
+
+def hydrate_questions_media(conn: Any, q_by_id: Dict[int, Dict[str, Any]], *, include_solution_figures: bool = True) -> None:
+    """Hydrate `tables` and `figures` strictly from relational Exam DB tables and sync derived JSON/URL fields."""
+    qids = [int(qid) for qid in q_by_id.keys()]
+    if not qids:
+        return
+    for qd in q_by_id.values():
+        qd["tables"] = []
+        qd["figures"] = []
+    ph = ",".join("?" for _ in qids)
+    tbl_rows = conn.execute(
+        f"SELECT * FROM mock_question_tables WHERE question_id IN ({ph}) ORDER BY display_order ASC, id ASC",
+        qids,
+    ).fetchall()
+    tbl_map: Dict[int, Dict[str, Any]] = {}
+    tids: List[int] = []
+    for tr in tbl_rows:
+        td = dict(tr)
+        tid = int(td["id"])
+        tids.append(tid)
+        try:
+            hdrs = json.loads(td.get("headers_json") or "[]")
+        except Exception:
+            hdrs = []
+        tbl_obj = {
+            "id": tid,
+            "question_id": int(td["question_id"]),
+            "lang": str(td.get("lang") or "en"),
+            "title": str(td.get("title") or ""),
+            "headers": hdrs if isinstance(hdrs, list) else [],
+            "rows": [],
+        }
+        tbl_map[tid] = tbl_obj
+        parent = q_by_id.get(int(td["question_id"]))
+        if parent is not None:
+            parent["tables"].append(tbl_obj)
+
+    if tids:
+        tph = ",".join("?" for _ in tids)
+        for rr in conn.execute(
+            f"SELECT table_id, cells_json FROM mock_question_table_rows WHERE table_id IN ({tph}) ORDER BY row_index ASC, id ASC",
+            tids,
+        ).fetchall():
+            t_obj = tbl_map.get(int(rr["table_id"]))
+            if t_obj is not None:
+                try:
+                    cells = json.loads(rr["cells_json"] or "[]")
+                except Exception:
+                    cells = []
+                if isinstance(cells, list):
+                    t_obj["rows"].append(cells)
+
+    for fr in conn.execute(
+        f"SELECT * FROM mock_question_figures WHERE question_id IN ({ph}) ORDER BY display_order ASC, id ASC",
+        qids,
+    ).fetchall():
+        fd = dict(fr)
+        if not include_solution_figures and str(fd.get("figure_role") or "") == "solution":
+            continue
+        parent = q_by_id.get(int(fd["question_id"]))
+        if parent is not None:
+            parent["figures"].append({
+                "id": int(fd["id"]),
+                "figure_role": str(fd.get("figure_role") or "question"),
+                "option_key": str(fd.get("option_key") or ""),
+                "caption_en": str(fd.get("caption_en") or ""),
+                "caption_hi": str(fd.get("caption_hi") or ""),
+                "mime_type": str(fd.get("mime_type") or ""),
+                "image_url": str(fd.get("image_url") or ""),
+            })
+
+    for qd in q_by_id.values():
+        en_t = next((t for t in qd["tables"] if t["lang"] == "en"), None)
+        hi_t = next((t for t in qd["tables"] if t["lang"] == "hi"), None)
+        if en_t and en_t["rows"]:
+            qd["table_en_json"] = json.dumps({"headers": en_t["headers"], "rows": en_t["rows"]}, ensure_ascii=False)
+        if hi_t and hi_t["rows"]:
+            qd["table_hi_json"] = json.dumps({"headers": hi_t["headers"], "rows": hi_t["rows"]}, ensure_ascii=False)
+        q_fig = next((f for f in qd["figures"] if f["figure_role"] == "question" and f["image_url"]), None)
+        if q_fig:
+            qd["image_url"] = q_fig["image_url"]
+        if include_solution_figures:
+            s_fig = next((f for f in qd["figures"] if f["figure_role"] == "solution" and f["image_url"]), None)
+            if s_fig:
+                qd["solution_image_url"] = s_fig["image_url"]
 
 
 def create_question(data: Dict[str, Any], actor_role: str, actor_id: int) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
@@ -144,6 +349,18 @@ def create_question(data: Dict[str, Any], actor_role: str, actor_id: int) -> Tup
                 "INSERT OR IGNORE INTO mock_question_tags (question_id, tag_name) VALUES (?, ?)",
                 (qid, tag),
             )
+        _sync_question_tables_and_figures(
+            conn,
+            qid,
+            table_en_json=table_en_json,
+            table_hi_json=table_hi_json,
+            tables=data.get("tables"),
+            image_url=image_url,
+            solution_image_url=solution_image_url,
+            options=options,
+            figures=data.get("figures"),
+            now_iso=now,
+        )
     return get_question(qid, include_answers=True), None
 
 
@@ -177,6 +394,7 @@ def get_question(question_id: int, include_answers: bool = False) -> Optional[Di
             q["correct_options"] = [o["option_key"] for o in opts if int(o.get("is_correct") or 0) == 1]
         q["options"] = opts
         q["tags"] = tags
+        hydrate_questions_media(conn, {int(question_id): q}, include_solution_figures=include_answers)
         return q
     finally:
         conn.close()
@@ -267,6 +485,23 @@ def update_question(question_id: int, data: Dict[str, Any], actor_role: str, act
                     "INSERT OR IGNORE INTO mock_question_tags (question_id, tag_name) VALUES (?, ?)",
                     (int(question_id), tag),
                 )
+        eff_t_en = str(data.get("table_en_json") if "table_en_json" in data else existing.get("table_en_json", "")).strip()
+        eff_t_hi = str(data.get("table_hi_json") if "table_hi_json" in data else existing.get("table_hi_json", "")).strip()
+        eff_img = str(data.get("image_url") if "image_url" in data else existing.get("image_url", "")).strip()
+        eff_simg = str(data.get("solution_image_url") if "solution_image_url" in data else existing.get("solution_image_url", "")).strip()
+        eff_opts = options if options is not None else existing.get("options")
+        _sync_question_tables_and_figures(
+            conn,
+            int(question_id),
+            table_en_json=eff_t_en,
+            table_hi_json=eff_t_hi,
+            tables=data.get("tables"),
+            image_url=eff_img,
+            solution_image_url=eff_simg,
+            options=eff_opts,
+            figures=data.get("figures"),
+            now_iso=now,
+        )
     return get_question(question_id, include_answers=True), None
 
 
@@ -298,6 +533,8 @@ def duplicate_question(question_id: int, actor_role: str, actor_id: int) -> Tupl
     existing = get_question(question_id, include_answers=True)
     if not existing:
         return None, "Question not found."
+    if not can_manage_resource(actor_role, actor_id, existing.get("created_by_role", "admin"), existing.get("created_by_id")):
+        return None, "You do not have permission to duplicate this question."
     payload = {
         "question_type": existing["question_type"],
         "question_text_en": (existing["question_text_en"] + " (Copy)").strip() if existing["question_text_en"] else "",

@@ -35,7 +35,8 @@
           <button type="button" class="cmp-btn cmp-btn-secondary cmp-btn-sm" id="cbtPauseBtn">Pause</button>
         {% endif %}
         <button type="button" class="cmp-icon-btn" id="cmpThemeToggleBtn" title="Toggle Dark Mode">🌙</button>
-        <button type="button" class="cmp-btn cmp-btn-primary cmp-btn-sm" id="cbtMobilePalBtn" style="display:none;">Palette</button>
+        <button type="button" class="cmp-btn cmp-btn-primary cmp-btn-sm cbt-mobile-only" id="cbtMobilePalBtn">📋 Palette</button>
+        <button type="button" class="cmp-btn cmp-btn-mint cmp-btn-sm cbt-mobile-only" id="cbtMobileSubmitBtn">Submit</button>
       </div>
     </header>
 
@@ -102,27 +103,31 @@
         <!-- Mid-height Collapse Palette Handle -->
         <button type="button" class="cbt-pal-handle" id="cbtPalToggleHandle" title="Toggle question palette">›</button>
 
-        <!-- Action Footer -->
+        <!-- Action Footer (Always pinned inside 100dvh viewport) -->
         <div class="cbt-bottombar">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="cmp-btn cmp-btn-secondary cmp-btn-sm" id="cbtPrevBtn">← Previous</button>
-            <button type="button" class="cmp-btn cmp-btn-outline cmp-btn-sm" id="cbtMarkNextBtn">Mark for Review &amp; Next</button>
-            <button type="button" class="cmp-btn cmp-btn-secondary cmp-btn-sm" id="cbtClearBtn">Clear Response</button>
+          <div class="cbt-bottombar-left">
+            <button type="button" class="cmp-btn cmp-btn-secondary cmp-btn-sm" id="cbtPrevBtn"><span class="cbt-lbl-full">← Previous</span><span class="cbt-lbl-short">← Prev</span></button>
+            <button type="button" class="cmp-btn cmp-btn-outline cmp-btn-sm" id="cbtMarkNextBtn"><span class="cbt-lbl-full">Mark for Review &amp; Next</span><span class="cbt-lbl-short">Review</span></button>
+            <button type="button" class="cmp-btn cmp-btn-secondary cmp-btn-sm" id="cbtClearBtn"><span class="cbt-lbl-full">Clear Response</span><span class="cbt-lbl-short">Clear</span></button>
           </div>
-          <button type="button" class="cmp-btn cmp-btn-primary" id="cbtSaveNextBtn">Save &amp; Next →</button>
+          <button type="button" class="cmp-btn cmp-btn-primary cbt-save-btn" id="cbtSaveNextBtn">Save &amp; Next →</button>
         </div>
       </div>
 
+      <!-- Mobile Palette Backdrop -->
+      <div class="cbt-pal-backdrop" id="cbtPalBackdrop" aria-hidden="true"></div>
+
       <!-- Right Collapsible Question Palette -->
-      <aside class="cbt-right" aria-label="Question Palette">
+      <aside class="cbt-right" id="cbtPalDrawer" aria-label="Question Palette">
         <div class="cbt-pal-head">
-          <span class="cmp-avatar-btn" style="width:32px;height:32px;font-size:0.78rem;">{{ (attempt_state.candidate_name or 'C')[:1]|upper }}</span>
-          <div style="min-width:0;">
+          <span class="cmp-avatar-btn" style="width:32px;height:32px;font-size:0.78rem;flex-shrink:0;">{{ (attempt_state.candidate_name or 'C')[:1]|upper }}</span>
+          <div style="min-width:0;flex:1;">
             <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ attempt_state.candidate_name }}</div>
             {% if attempt_state.candidate_admission_no %}
               <div style="font-size:0.7rem;color:var(--text-muted);" class="tabular-nums">Adm: {{ attempt_state.candidate_admission_no }}</div>
             {% endif %}
           </div>
+          <button type="button" class="cmp-btn cmp-btn-secondary cmp-btn-sm cbt-mobile-only" id="cbtPalCloseBtn" aria-label="Close Question Palette">✕</button>
         </div>
 
         <div class="cbt-pal-counts">

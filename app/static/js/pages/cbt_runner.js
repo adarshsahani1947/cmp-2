@@ -179,6 +179,39 @@
     }
   }
 
+  function renderRelationalMediaHtml(q) {
+    var html = '';
+    // 1. Render figures strictly from relational DB `q.figures` (fallback to `q.image_url`)
+    var qFigs = Array.isArray(q.figures) ? q.figures.filter(function (f) { return f && f.figure_role === 'question' && safeUrl(f.image_url); }) : [];
+    if (qFigs.length) {
+      qFigs.forEach(function (fg) {
+        var u = safeUrl(fg.image_url);
+        var cap = (activeLang === 'hi' && fg.caption_hi) ? fg.caption_hi : (fg.caption_en || fg.caption_hi || '');
+        html += '<figure class="cbt-qfig"><img class="cbt-qimg" src="' + escapeHtml(u) + '" alt="' + escapeHtml(cap || 'Question diagram') + '" />' +
+          (cap ? '<figcaption>' + escapeHtml(cap) + '</figcaption>' : '') + '</figure>';
+      });
+    } else {
+      var img = safeUrl(q.image_url);
+      if (img) html += '<figure class="cbt-qfig"><img class="cbt-qimg" src="' + escapeHtml(img) + '" alt="Question diagram" /></figure>';
+    }
+
+    // 2. Render tables strictly from relational DB `q.tables` (fallback to `table_en_json`/`table_hi_json`)
+    var dbTables = Array.isArray(q.tables) ? q.tables : [];
+    var langTables = dbTables.filter(function (t) { return t && t.lang === activeLang && Array.isArray(t.rows) && t.rows.length; });
+    if (!langTables.length) {
+      langTables = dbTables.filter(function (t) { return t && Array.isArray(t.rows) && t.rows.length; });
+    }
+    if (langTables.length) {
+      langTables.forEach(function (t) {
+        html += renderTableHtml(JSON.stringify({ headers: t.headers || [], rows: t.rows || [] }), q.math_enabled);
+      });
+    } else {
+      var tblRaw = (activeLang === 'hi' && q.table_hi_json) ? q.table_hi_json : (q.table_en_json || q.table_hi_json || '');
+      html += renderTableHtml(tblRaw, q.math_enabled);
+    }
+    return html;
+  }
+
   function renderCountsAndPalette() {
     var counts = { not_visited: 0, not_answered: 0, answered: 0, marked_for_review: 0, answered_and_marked: 0 };
     QUESTIONS.forEach(function (q) {
@@ -194,6 +227,12 @@
     setC('cntAnsMarked', counts.answered_and_marked);
     setC('cntNotAnswered', counts.not_answered);
 
+    var mobPalBtn = document.getElementById('cbtMobilePalBtn');
+    if (mobPalBtn) {
+      var doneCnt = counts.answered + counts.answered_and_marked;
+      mobPalBtn.textContent = '📋 ' + doneCnt + '/' + QUESTIONS.length;
+    }
+
     if (!palGridEl) return;
     palGridEl.innerHTML = '';
     QUESTIONS.forEach(function (q, idx) {
@@ -205,7 +244,10 @@
       btn.setAttribute('data-status', e.status);
       btn.textContent = String(q.number);
       btn.setAttribute('aria-label', 'Question ' + q.number + ' ' + e.status.replace(/_/g, ' '));
-      btn.addEventListener('click', function () { navigateTo(idx); });
+      btn.addEventListener('click', function () {
+        navigateTo(idx);
+        if (workspaceEl && window.innerWidth <= 900) workspaceEl.classList.remove('is-mobile-palette-open');
+      });
       palGridEl.appendChild(btn);
     });
   }
@@ -277,12 +319,7 @@
           passageBodyEl.innerHTML = renderRich(pickPassageLang(rawPassage), q.math_enabled);
         }
         if (passageMediaEl) {
-          var pmHtml = '';
-          var pImg = safeUrl(q.image_url);
-          if (pImg) pmHtml += '<img class="cbt-qimg" src="' + escapeHtml(pImg) + '" alt="Passage or seating diagram" />';
-          var pTbl = (activeLang === 'hi' && q.table_hi_json) ? q.table_hi_json : (q.table_en_json || q.table_hi_json || '');
-          pmHtml += renderTableHtml(pTbl, q.math_enabled);
-          passageMediaEl.innerHTML = pmHtml;
+          passageMediaEl.innerHTML = renderRelationalMediaHtml(q);
         }
       }
     }
@@ -294,16 +331,7 @@
     }
 
     if (qMediaEl) {
-      if (hasPassage) {
-        qMediaEl.innerHTML = '';
-      } else {
-        var mHtml = '';
-        var img = safeUrl(q.image_url);
-        if (img) mHtml += '<img class="cbt-qimg" src="' + escapeHtml(img) + '" alt="Question diagram" />';
-        var tblRaw = (activeLang === 'hi' && q.table_hi_json) ? q.table_hi_json : (q.table_en_json || q.table_hi_json || '');
-        mHtml += renderTableHtml(tblRaw, q.math_enabled);
-        qMediaEl.innerHTML = mHtml;
-      }
+      qMediaEl.innerHTML = hasPassage ? '' : renderRelationalMediaHtml(q);
     }
 
     // Highlight active section tab
@@ -549,11 +577,14 @@
   bind('cbtClearBtn', 'click', function () { saveCurrent({ clear: true, advance: false }); });
   bind('cbtPrevBtn', 'click', function () { if (curIdx > 0) navigateTo(curIdx - 1); });
 
-  bind('cbtSubmitOpenBtn', 'click', function () {
+  function openSubmitModal() {
+    if (workspaceEl) workspaceEl.classList.remove('is-mobile-palette-open');
     var tbody = document.getElementById('cbtSubmitSummaryBody');
     if (tbody) tbody.innerHTML = buildSummaryRowsHtml();
     if (window.CMPUI) window.CMPUI.openModal('cbtSubmitModal');
-  });
+  }
+  bind('cbtSubmitOpenBtn', 'click', openSubmitModal);
+  bind('cbtMobileSubmitBtn', 'click', openSubmitModal);
   bind('cbtSubmitConfirmBtn', 'click', function () { finalSubmit(false); });
 
   bind('cbtPauseBtn', 'click', function () { if (window.CMPUI) window.CMPUI.openModal('cbtPauseConfirmModal'); });
@@ -581,6 +612,12 @@
   });
   bind('cbtMobilePalBtn', 'click', function () {
     if (workspaceEl) workspaceEl.classList.toggle('is-mobile-palette-open');
+  });
+  bind('cbtPalCloseBtn', 'click', function () {
+    if (workspaceEl) workspaceEl.classList.remove('is-mobile-palette-open');
+  });
+  bind('cbtPalBackdrop', 'click', function () {
+    if (workspaceEl) workspaceEl.classList.remove('is-mobile-palette-open');
   });
 
   bind('cbtQLangSelect', 'change', function () {

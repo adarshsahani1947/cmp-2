@@ -41,16 +41,61 @@
 {% endif %}
 
 <div class="cmp-card">
-  <div class="cmp-card-title"><h2>Available Test Series ({{ catalog.available|length }})</h2></div>
+  <div class="cmp-card-title" style="flex-wrap:wrap;gap:10px;">
+    <div>
+      <h2 style="margin:0;">🗂️ Test Series by Exam Category</h2>
+      <p style="margin:2px 0 0;font-size:0.8rem;color:var(--text-secondary);">Click any exam category (BSSC, BPSC, CSBC / Bihar Police, etc.) to view available tests inside it.</p>
+    </div>
+    <span class="cmp-badge cmp-badge-primary tabular-nums" id="mtVisibleCountBadge">{{ catalog.available|length }} Tests</span>
+  </div>
+
+  {% if catalog.categories %}
+  <div class="cbt-cat-explorer" id="mtCatExplorer" data-init-cat="{{ active_category or 'ALL' }}">
+    <button type="button" class="cbt-cat-card {{ 'is-active' if not active_category else '' }}" data-cat-code="ALL">
+      <span class="cbt-cat-icon">📚</span>
+      <span class="cbt-cat-text">
+        <strong>All Categories</strong>
+        <small>{{ catalog.available|length }} test(s)</small>
+      </span>
+    </button>
+    {% for cat in catalog.categories %}
+    <button type="button" class="cbt-cat-card {{ 'is-active' if active_category == cat.code else '' }}" data-cat-code="{{ cat.code }}">
+      <span class="cbt-cat-icon">
+        {% if cat.code == 'BSSC' %}🏛️{% elif cat.code == 'BPSC' %}⚖️{% elif cat.code in ('CSBC', 'BPSSC') %}🛡️{% elif cat.code == 'SSC' %}🎯{% elif cat.code == 'RAILWAY' %}🚆{% elif cat.code == 'BANKING' %}🏦{% elif cat.code == 'SCHOOL' %}🎓{% else %}📝{% endif %}
+      </span>
+      <span class="cbt-cat-text">
+        <strong>{{ cat.name_en }}</strong>
+        <small>{{ cat.count }} test(s){% if cat.name_hi %} &bull; {{ cat.name_hi }}{% endif %}</small>
+      </span>
+    </button>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="cbt-subfilter-bar" id="mtTypeChips">
+    <button type="button" class="cbt-cat-chip is-active" data-ttype="ALL">All Types</button>
+    <button type="button" class="cbt-cat-chip" data-ttype="full_length">Full-Length</button>
+    <button type="button" class="cbt-cat-chip" data-ttype="subject_wise">Subject-Wise</button>
+    <button type="button" class="cbt-cat-chip" data-ttype="chapter_wise">Chapter-Wise</button>
+    <button type="button" class="cbt-cat-chip" data-ttype="practice">Practice</button>
+  </div>
+
   {% if catalog.available %}
   <div id="mtCatalogGrid" class="cbt-series-grid">
     {% for t in catalog.available %}
       {% if t.latest_completed_attempt and not t.open_attempt %}
         {% set la = t.latest_completed_attempt %}
-        <div class="cbt-series-card cbt-completed-card mt-card-item" data-title="{{ t.title|lower }}" data-subj="{{ (t.subject or '')|lower }}">
+        <div class="cbt-series-card cbt-completed-card mt-card-item"
+             data-title="{{ t.title|lower }}"
+             data-subj="{{ (t.subject or '')|lower }}"
+             data-cat="{{ t.category_code or 'CUSTOM' }}"
+             data-ttype="{{ t.test_type or 'full_length' }}">
           <div class="cbt-cc-head">
             <div style="min-width:0;">
-              <div style="font-size:0.72rem;font-weight:700;color:var(--primary);text-transform:uppercase;">{{ t.subject or 'General' }}</div>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:2px;">
+                <span class="cmp-badge cmp-badge-primary" style="font-size:0.68rem;">{{ t.category_name or 'General' }}</span>
+                <span style="font-size:0.72rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;">{{ t.subject or 'General' }}</span>
+              </div>
               <h3 class="cbt-cc-title">{{ t.title }}</h3>
             </div>
             <span class="cmp-badge cmp-badge-success tabular-nums">Attempted {{ t.attempts_used }}×</span>
@@ -89,10 +134,14 @@
           </div>
         </div>
       {% else %}
-        <div class="cbt-series-card mt-card-item" data-title="{{ t.title|lower }}" data-subj="{{ (t.subject or '')|lower }}">
+        <div class="cbt-series-card mt-card-item"
+             data-title="{{ t.title|lower }}"
+             data-subj="{{ (t.subject or '')|lower }}"
+             data-cat="{{ t.category_code or 'CUSTOM' }}"
+             data-ttype="{{ t.test_type or 'full_length' }}">
           <div class="cbt-series-head">
-            <span class="cbt-series-icon">{{ (t.subject or 'T')[:1]|upper }}</span>
-            <span class="cmp-badge cmp-badge-primary">{{ (t.duration_sec // 60) }} Mins</span>
+            <span class="cmp-badge cmp-badge-primary" style="font-size:0.7rem;">{{ t.category_name or 'General' }}</span>
+            <span class="cmp-badge">{{ (t.duration_sec // 60) }} Mins</span>
           </div>
           <div class="cbt-series-body">
             <div style="font-size:0.74rem;font-weight:700;color:var(--primary);text-transform:uppercase;">{{ t.subject or 'General' }}</div>
@@ -110,6 +159,9 @@
         </div>
       {% endif %}
     {% endfor %}
+  </div>
+  <div id="mtEmptyFilterMsg" style="display:none;text-align:center;padding:24px 16px;color:var(--text-muted);font-size:0.88rem;">
+    No mock tests match this category / filter. Click <strong>All Categories</strong> to view every test.
   </div>
   {% else %}
     {{ empty_state('No Tests Available', 'Published mock tests will appear here when scheduled.', '🎯') }}
@@ -151,12 +203,50 @@
 <script nonce="{{ csp_nonce }}">
   (function () {
     var inp = document.getElementById('mtSearchInput');
-    inp && inp.addEventListener('input', function () {
-      var q = (inp.value || '').trim().toLowerCase();
+    var exp = document.getElementById('mtCatExplorer');
+    var activeCat = (exp && exp.getAttribute('data-init-cat')) || 'ALL';
+    var activeType = 'ALL';
+
+    function applyFilters() {
+      var q = (inp ? inp.value : '').trim().toLowerCase();
+      var vis = 0;
       document.querySelectorAll('#mtCatalogGrid .mt-card-item').forEach(function (c) {
-        c.style.display = (!q || c.dataset.title.indexOf(q) !== -1 || c.dataset.subj.indexOf(q) !== -1) ? '' : 'none';
+        var okQ = !q || (c.dataset.title || '').indexOf(q) !== -1 || (c.dataset.subj || '').indexOf(q) !== -1;
+        var okC = (activeCat === 'ALL') || (c.dataset.cat === activeCat);
+        var okT = (activeType === 'ALL') || (c.dataset.ttype === activeType);
+        var show = okQ && okC && okT;
+        c.style.display = show ? '' : 'none';
+        if (show) vis++;
+      });
+      var badge = document.getElementById('mtVisibleCountBadge');
+      if (badge) badge.textContent = vis + ' Test' + (vis === 1 ? '' : 's');
+      var emp = document.getElementById('mtEmptyFilterMsg');
+      if (emp) emp.style.display = vis === 0 ? 'block' : 'none';
+    }
+
+    document.querySelectorAll('#mtCatExplorer [data-cat-code]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        activeCat = btn.getAttribute('data-cat-code') || 'ALL';
+        document.querySelectorAll('#mtCatExplorer [data-cat-code]').forEach(function (b) {
+          b.classList.toggle('is-active', b === btn);
+        });
+        applyFilters();
       });
     });
+
+    document.querySelectorAll('#mtTypeChips [data-ttype]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        activeType = btn.getAttribute('data-ttype') || 'ALL';
+        document.querySelectorAll('#mtTypeChips [data-ttype]').forEach(function (b) {
+          b.classList.toggle('is-active', b === btn);
+        });
+        applyFilters();
+      });
+    });
+
+    if (inp) inp.addEventListener('input', applyFilters);
+    applyFilters();
+
     document.addEventListener('click', function (ev) {
       var sb = ev.target.closest('.cbt-cc-share-btn');
       if (sb && window.CMPUI && window.CMPUI.shareWhatsApp) {

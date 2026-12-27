@@ -18,16 +18,33 @@
 </div>
 
 <div class="as-card" style="margin-top:16px;">
-  <h2 style="margin-top:0;font-size:1.1rem;">➕ Create New Mock Test</h2>
-  <form id="mtCreateForm" onsubmit="return submitNewTest(event)">
+  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+    <h2 style="margin:0;font-size:1.1rem;">➕ Create New Categorized Mock Test (Direct JSON Seed to Exam DB)</h2>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <a class="as-btn as-btn-outline as-btn-sm" href="{{ url_for('mocktest.api_questions_sample_json') }}">⬇️ Sample JSON</a>
+      <a class="as-btn as-btn-outline as-btn-sm" href="{{ url_for('mocktest.question_bank_view') }}#qbMasterPromptCard">🤖 AI PDF-to-JSON Prompt</a>
+    </div>
+  </div>
+  <form id="mtCreateForm" onsubmit="return submitNewTest(event)" enctype="multipart/form-data">
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;">
       <div>
         <label class="as-label">Test Name *</label>
-        <input class="as-input" name="title" required placeholder="e.g. Physics Chapter 1 Mock Test" />
+        <input class="as-input" name="title" required placeholder="e.g. BSSC CGL Full Practice Set 1" />
+      </div>
+      <div>
+        <label class="as-label">Exam Category *</label>
+        <select class="as-input" name="category_id" id="mtCatSelect" onchange="toggleNewCatInput()">
+          <option value="">Auto-Detect from Title</option>
+          {% for cat in categories %}
+            <option value="{{ cat.id }}">{{ cat.name_en }}{% if cat.name_hi %} ({{ cat.name_hi }}){% endif %}</option>
+          {% endfor %}
+          <option value="__NEW__">➕ Add New Category...</option>
+        </select>
+        <input class="as-input" name="new_category_name" id="mtNewCatInput" placeholder="e.g. Bihar STET / CTET" style="display:none;margin-top:6px;" />
       </div>
       <div>
         <label class="as-label">Subject</label>
-        <input class="as-input" name="subject" value="General" placeholder="Mathematics, Science..." />
+        <input class="as-input" name="subject" value="General" placeholder="General Studies, Mathematics..." />
       </div>
       <div>
         <label class="as-label">Test Type</label>
@@ -87,10 +104,26 @@
         </select>
       </div>
       <div>
-        <label class="as-label">Attach Question IDs (comma-separated)</label>
+        <label class="as-label">Initial Status</label>
+        <select class="as-input" name="status">
+          <option value="published">Publish Immediately (if questions added)</option>
+          <option value="draft">Save as Draft</option>
+        </select>
+      </div>
+      <div>
+        <label class="as-label">Attach Existing Question IDs (optional)</label>
         <input class="as-input" name="question_ids" placeholder="e.g. 1,2,3,4" />
       </div>
     </div>
+
+    <div style="margin:12px 0;padding:12px 14px;border-radius:12px;background:var(--primary-soft);border:1px dashed var(--primary);">
+      <label class="as-label" style="margin-bottom:4px;">📂 Upload Question Paper File (.json, .html, .csv, .xlsx) — Seeds Questions, Options, Tables &amp; Figures into Database</label>
+      <input class="as-input" type="file" name="paper_file" id="mtPaperFile" accept=".json,.html,.htm,.csv,.xlsx" style="background:var(--bg-surface);" />
+      <div style="font-size:0.78rem;color:var(--text-secondary);margin-top:5px;">
+        All questions, options, match-the-following tables, and figures/images from the uploaded file are parsed and saved directly into the dedicated Examination Database tables (never served from static JSON files).
+      </div>
+    </div>
+
     <div style="display:flex;flex-wrap:wrap;gap:14px;margin:12px 0;">
       <label><input type="checkbox" name="negative_marking_enabled" checked /> Negative Marking</label>
       <label><input type="checkbox" name="randomize_questions" /> Randomize Questions</label>
@@ -103,19 +136,28 @@
       <label class="as-label">Instructions</label>
       <textarea class="as-input" name="instructions" rows="2" placeholder="Read all instructions carefully before beginning..."></textarea>
     </div>
-    <button type="submit" class="as-btn as-btn-primary">Create Draft Test</button>
-    <span id="mtCreateMsg" style="margin-left:10px;font-size:0.88rem;"></span>
+    <button type="submit" id="mtCreateBtn" class="as-btn as-btn-primary">🚀 Create Mock Test &amp; Seed DB</button>
+    <span id="mtCreateMsg" style="margin-left:10px;font-size:0.88rem;font-weight:600;"></span>
   </form>
 </div>
 
 <div class="as-card" style="margin-top:16px;">
-  <h2 style="margin-top:0;font-size:1.1rem;">📋 Existing Mock Tests ({{ tests|length }})</h2>
+  <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
+    <h2 style="margin:0;font-size:1.1rem;">📋 Existing Mock Tests ({{ tests|length }})</h2>
+    <div class="cbt-cat-chips" id="mtManageCatFilter" style="margin:0;">
+      <button type="button" class="cbt-cat-chip is-active" data-mcat="ALL">All ({{ tests|length }})</button>
+      {% for cat in categories if cat.total_count > 0 %}
+        <button type="button" class="cbt-cat-chip" data-mcat="{{ cat.code }}">{{ cat.name_en }} ({{ cat.total_count }})</button>
+      {% endfor %}
+    </div>
+  </div>
   {% if tests %}
   <div style="overflow-x:auto;">
-    <table class="as-table">
+    <table class="as-table" id="mtManageTable">
       <thead>
         <tr>
           <th>ID</th>
+          <th>Category</th>
           <th>Title &amp; Subject</th>
           <th>Type</th>
           <th>Questions / Marks</th>
@@ -127,8 +169,9 @@
       </thead>
       <tbody>
         {% for t in tests %}
-        <tr>
+        <tr data-row-cat="{{ t.category_code or 'CUSTOM' }}">
           <td>#{{ t.id }}</td>
+          <td><span class="cmp-badge cmp-badge-primary">{{ t.category_name or 'General' }}</span></td>
           <td>
             <strong>{{ t.title }}</strong><br/>
             <span style="font-size:0.8rem;color:var(--as-muted);">{{ t.subject }} &bull; v{{ t.version }}</span>
@@ -153,49 +196,93 @@
     </table>
   </div>
   {% else %}
-  <p style="color:var(--as-muted);">No mock tests created yet. Add questions in the Question Bank first, then create your first test above.</p>
+  <p style="color:var(--as-muted);">No mock tests created yet. Upload a JSON question paper above or add questions in the Question Bank first.</p>
   {% endif %}
 </div>
 
-<script>
+<script nonce="{{ csp_nonce }}">
 const CSRF = document.querySelector('meta[name="csrf-token"]').content;
+function toggleNewCatInput() {
+  const sel = document.getElementById('mtCatSelect');
+  const inp = document.getElementById('mtNewCatInput');
+  if (!sel || !inp) return;
+  const isNew = sel.value === '__NEW__';
+  inp.style.display = isNew ? 'block' : 'none';
+  inp.required = isNew;
+  if (isNew) inp.focus();
+}
+document.querySelectorAll('#mtManageCatFilter [data-mcat]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const code = btn.getAttribute('data-mcat');
+    document.querySelectorAll('#mtManageCatFilter [data-mcat]').forEach(b => b.classList.toggle('is-active', b === btn));
+    document.querySelectorAll('#mtManageTable tbody tr').forEach(tr => {
+      tr.style.display = (code === 'ALL' || tr.getAttribute('data-row-cat') === code) ? '' : 'none';
+    });
+  });
+});
 async function submitNewTest(e) {
   e.preventDefault();
   const f = e.target;
-  const qids = (f.question_ids.value || '').split(',').map(x => parseInt(x.trim(), 10)).filter(n => !isNaN(n) && n > 0);
-  const payload = {
-    title: f.title.value,
-    subject: f.subject.value,
-    test_type: f.test_type.value,
-    duration_mins: parseInt(f.duration_mins.value || '60', 10),
-    per_question_time_limit_sec: parseInt(f.per_question_time_limit_sec.value || '0', 10),
-    max_attempts: parseInt(f.max_attempts.value || '0', 10),
-    default_pos_marks: parseFloat(f.default_pos_marks.value || '4'),
-    default_neg_marks: parseFloat(f.default_neg_marks.value || '1'),
-    passing_marks: parseFloat(f.passing_marks.value || '0'),
-    result_visibility: f.result_visibility.value,
-    explanation_visibility: f.explanation_visibility.value,
-    negative_marking_enabled: f.negative_marking_enabled.checked,
-    randomize_questions: f.randomize_questions.checked,
-    randomize_options: f.randomize_options.checked,
-    allow_pause: f.allow_pause.checked,
-    allow_resume: f.allow_resume.checked,
-    auto_submit_on_timeout: f.auto_submit_on_timeout.checked,
-    instructions: f.instructions.value,
-    question_ids: qids
-  };
-  const r = await fetch('/mocktest/api/tests', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json', 'X-CSRFToken': CSRF},
-    body: JSON.stringify(payload)
-  });
-  const d = await r.json();
   const msg = document.getElementById('mtCreateMsg');
-  if (d.ok) {
-    msg.textContent = 'Test created! Reloading...';
-    location.reload();
-  } else {
-    msg.textContent = d.error || 'Error creating test.';
+  const btn = document.getElementById('mtCreateBtn');
+  const fileInp = document.getElementById('mtPaperFile');
+  const hasFile = fileInp && fileInp.files && fileInp.files.length > 0;
+  if (btn) btn.disabled = true;
+  msg.textContent = hasFile ? '⏳ Seeding uploaded paper into Exam DB & creating test...' : '⏳ Creating mock test...';
+
+  try {
+    let r;
+    if (hasFile || (f.category_id && f.category_id.value === '__NEW__')) {
+      const fd = new FormData(f);
+      if (fd.get('category_id') === '__NEW__') fd.set('category_id', '');
+      r = await fetch('/mocktest/api/tests/create-from-file', {
+        method: 'POST',
+        headers: {'X-CSRFToken': CSRF},
+        body: fd
+      });
+    } else {
+      const qids = (f.question_ids.value || '').split(',').map(x => parseInt(x.trim(), 10)).filter(n => !isNaN(n) && n > 0);
+      const payload = {
+        title: f.title.value,
+        category_id: f.category_id && f.category_id.value ? parseInt(f.category_id.value, 10) : null,
+        subject: f.subject.value,
+        test_type: f.test_type.value,
+        duration_mins: parseInt(f.duration_mins.value || '60', 10),
+        per_question_time_limit_sec: parseInt(f.per_question_time_limit_sec.value || '0', 10),
+        max_attempts: parseInt(f.max_attempts.value || '0', 10),
+        default_pos_marks: parseFloat(f.default_pos_marks.value || '4'),
+        default_neg_marks: parseFloat(f.default_neg_marks.value || '1'),
+        passing_marks: parseFloat(f.passing_marks.value || '0'),
+        result_visibility: f.result_visibility.value,
+        explanation_visibility: f.explanation_visibility.value,
+        negative_marking_enabled: f.negative_marking_enabled.checked,
+        randomize_questions: f.randomize_questions.checked,
+        randomize_options: f.randomize_options.checked,
+        allow_pause: f.allow_pause.checked,
+        allow_resume: f.allow_resume.checked,
+        auto_submit_on_timeout: f.auto_submit_on_timeout.checked,
+        instructions: f.instructions.value,
+        status: (f.status && f.status.value === 'published' && qids.length > 0) ? 'published' : 'draft',
+        question_ids: qids
+      };
+      r = await fetch('/mocktest/api/tests', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-CSRFToken': CSRF},
+        body: JSON.stringify(payload)
+      });
+    }
+    const d = await r.json();
+    if (d.ok) {
+      const seeded = d.import_result ? (d.import_result.imported_count || 0) : 0;
+      msg.textContent = seeded > 0 ? `✅ Test created & ${seeded} question(s) seeded into DB! Reloading...` : '✅ Test created! Reloading...';
+      location.reload();
+    } else {
+      msg.textContent = '❌ ' + (d.error || 'Error creating test.');
+    }
+  } catch (err) {
+    msg.textContent = '❌ Network error creating test.';
+  } finally {
+    if (btn) btn.disabled = false;
   }
   return false;
 }

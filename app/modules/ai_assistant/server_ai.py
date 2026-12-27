@@ -1071,9 +1071,35 @@ def _answer_portal_role_query(q: str, lang: str, ctx: Optional[Dict[str, Any]]) 
             en = "Configure free Gemini (with Google Search Grounding), Groq, OpenRouter, or feature flags safely inside Admin Control Center."
             return {
                 "mode": "portal_live_context", "is_generative_ai": False,
-                "badge": "Admin Copilot • AI Setup",
+                "badge": "VidyaAI • Admin Setup",
                 "reply": _pick_lang(lang, hi, en), "lang": lang, "sources": [],
                 "actions": [{"label": "Open Control Center →", "url": "/admin/control-center"}],
+            }
+        if any(w in ql for w in ("mock test", "question bank", "cbt", "category", "json", "upload paper", "मॉक टेस्ट", "प्रश्न बैंक")):
+            hi = f"ऑनलाइन CBT मॉक टेस्ट ({sm.get('published_mock_tests', 0)} प्रकाशित, {sm.get('total_mock_questions', 0)} प्रश्न): Mock Test Management में श्रेणी (BSSC, BPSC, CSBC आदि) चुनकर सीधे JSON फ़ाइल अपलोड करें — सभी प्रश्न, तालिकाएँ और चित्र डेटाबेस में सेव हो जाएँगे।"
+            en = f"Online CBT ({sm.get('published_mock_tests', 0)} published tests, {sm.get('total_mock_questions', 0)} questions): Open Mock Test Management to choose a category (BSSC, BPSC, CSBC, etc.) and upload a JSON paper directly into the Exam DB."
+            return {
+                "mode": "portal_live_context", "is_generative_ai": False,
+                "badge": "VidyaAI • Admin CBT",
+                "reply": _pick_lang(lang, hi, en), "lang": lang, "sources": [],
+                "actions": [
+                    {"label": "Manage CBT Tests", "url": "/mocktest/manage"},
+                    {"label": "Question Bank", "url": "/mocktest/question-bank"},
+                ],
+            }
+        if any(w in ql for w in ("student", "faculty", "teacher", "fee", "attendance", "transport", "bus", "backup", "id card", "छात्र", "शिक्षक", "शुल्क", "उपस्थिति", "बैकअप")):
+            hi = "त्वरित एडमिन पोर्टल लिंक नीचे दिए गए हैं — सीधे किसी भी मॉड्यूल में जाएँ।"
+            en = "Quick Admin Portal shortcuts — open any operational module directly below."
+            return {
+                "mode": "portal_live_context", "is_generative_ai": False,
+                "badge": "VidyaAI • Admin Navigator",
+                "reply": _pick_lang(lang, hi, en), "lang": lang, "sources": [],
+                "actions": [
+                    {"label": "Students", "url": "/admin/students"},
+                    {"label": "Faculty", "url": "/admin/faculty"},
+                    {"label": "Attendance", "url": "/admin/attendance"},
+                    {"label": "Fees & Receipts", "url": "/admin/fees"},
+                ],
             }
 
     elif role == "teacher":
@@ -1103,6 +1129,33 @@ def _answer_portal_role_query(q: str, lang: str, ctx: Optional[Dict[str, Any]]) 
             }
 
     elif role == "student":
+        prof = ctx.get("profile") or {}
+        if any(w in ql for w in ("my profile", "my credential", "my admission", "my roll", "my class", "my id", "id card", "who am i", "मेरा प्रोफ़ाइल", "मेरी प्रवेश", "मेरा रोल", "प्रवेश संख्या", "आईडी कार्ड")):
+            hi = (
+                f"आपकी सुरक्षित छात्र जानकारी (केवल आपके लिए):\n"
+                f"• नाम: {prof.get('full_name') or '-'}\n"
+                f"• प्रवेश संख्या (Admission No): {prof.get('admission_number') or '-'}\n"
+                f"• कक्षा / बैच: {prof.get('school_class') or '-'} / {prof.get('batch') or '-'}\n"
+                f"• रोल नंबर: {prof.get('roll_number') or '-'} | स्थिति: {prof.get('status') or 'Active'}\n"
+                f"(सुरक्षा नियम: पासवर्ड या अन्य छात्रों की जानकारी यहाँ कभी प्रदर्शित नहीं की जाती।)"
+            )
+            en = (
+                f"Your Account Summary (strictly scoped to you):\n"
+                f"• Name: {prof.get('full_name') or '-'}\n"
+                f"• Admission No: {prof.get('admission_number') or '-'}\n"
+                f"• Class / Batch: {prof.get('school_class') or '-'} / {prof.get('batch') or '-'}\n"
+                f"• Roll No: {prof.get('roll_number') or '-'} | Status: {prof.get('status') or 'Active'}\n"
+                f"(Security: Passwords, secrets, and other students' records are never exposed.)"
+            )
+            return {
+                "mode": "portal_live_context", "is_generative_ai": False,
+                "badge": "VidyaAI • My Profile",
+                "reply": _pick_lang(lang, hi, en), "lang": lang, "sources": [],
+                "actions": [
+                    {"label": "My Profile", "url": "/student/profile"},
+                    {"label": "Digital ID Card", "url": "/student/id-card"},
+                ],
+            }
         if any(w in ql for w in ("attendance", "my attendance", "present days", "उपस्थिति")) and ctx.get("attendance_summary"):
             a = ctx["attendance_summary"]
             hi = f"आपकी उपस्थिति: {a.get('present_days', 0)}/{a.get('total_days', 0)} दिन ({a.get('attendance_pct', 0)}%)।"
@@ -1261,12 +1314,12 @@ def answer_query(
     clean_greet = re.sub(r"[^a-zA-Z\u0900-\u097F\s]", "", q.lower()).strip()
     if clean_greet in {"hi", "hello", "hey", "hii", "namaste", "namaskar", "good morning", "good afternoon", "good evening", "नमस्ते", "नमस्कार", "हेलो", "हाय", "प्रणाम"}:
         role_lbl = str((ctx or {}).get("role") or "guest").title()
-        hi_r = f"नमस्ते! मैं आपका मल्टी-सोर्स AI सहायक ({role_lbl}) हूँ। मैं Wikipedia, Wikidata, DuckDuckGo, Dictionary, और कॉन्फ़िगर होने पर Gemini (Google Search) / Groq / OpenRouter से सटीक उत्तर देता हूँ — साथ ही गणित/तर्क हल और आपके पोर्टल कार्य में मदद करता हूँ।"
-        en_r = f"Hello! I'm your Multi-Source AI Copilot ({role_lbl}). I combine Wikipedia, Wikidata, DuckDuckGo, Dictionary, and optional Gemini (Google Search) / Groq / OpenRouter open models — plus Math/Reasoning solving and live portal actions."
+        hi_r = f"नमस्ते! मैं VidyaAI Copilot ({role_lbl} मोड) हूँ। मैं आपके पोर्टल कार्य (प्रोफ़ाइल, उपस्थिति, शुल्क, मॉक टेस्ट, परीक्षाएँ), गणित/तर्क हल और लाइव वेब ज्ञान (Wikipedia, Wikidata, DuckDuckGo, Dictionary + Gemini/Groq) में तुरंत सहायता करता हूँ।"
+        en_r = f"Hello! I'm VidyaAI Copilot ({role_lbl} mode). I help across your authorized portal pages (profile, attendance, fees, mock tests, exams), solve Math/Reasoning step-by-step, and answer GK questions via multi-source search."
         return {
             "mode": "live_gk_ai",
             "is_generative_ai": False,
-            "badge": f"{role_lbl} Copilot • Ready",
+            "badge": f"VidyaAI • {role_lbl}",
             "reply": _pick_lang(norm_lang, hi_r, en_r),
             "lang": norm_lang,
             "sources": [],

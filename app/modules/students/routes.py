@@ -307,16 +307,10 @@ def student_fee_receipt(fee_id: int) -> Any:
     if not row or int(row["student_id"]) != sid:
         flash("Receipt not found.", "danger")
         return redirect(url_for("student.student_fees"))
+    # Security: Students may ONLY download the Candidate/Student copy — never internal Office copies.
     v_url = f"{request.host_url.rstrip('/')}/verify/receipt/{row.get('verify_token') or ''}"
-    if copy_type == "office":
-        pdf = build_office_copy_pdf(row, v_url)
-        fname = f"{row['receipt_no'] or fee_id}_office_copy.pdf"
-    elif copy_type == "both":
-        pdf = build_combined_student_and_office_pdf(row, v_url)
-        fname = f"{row['receipt_no'] or fee_id}_student_and_office.pdf"
-    else:
-        pdf = build_candidate_receipts_pdf([row], [v_url], layout=layout)
-        fname = f"{row['receipt_no'] or fee_id}_student_{layout}.pdf"
+    pdf = build_candidate_receipts_pdf([row], [v_url], layout=layout)
+    fname = f"{row['receipt_no'] or fee_id}_student_{layout}.pdf"
     return Response(pdf, mimetype="application/pdf", headers={"Content-Disposition": f'inline; filename="{fname}"'})
 
 
@@ -601,18 +595,27 @@ def student_profile() -> Any:
             if action == "change_password":
                 cur_pw = (request.form.get("current_password") or "").strip()
                 new_pw = (request.form.get("new_password") or "").strip()
-                if len(new_pw) < 6:
-                    flash("New password must be at least 6 characters.", "danger")
+                if len(new_pw) < 8:
+                    flash("New password must be at least 8 characters.", "danger")
                 elif not verify_password(stu["password_hash"], cur_pw):
                     flash("Current password is incorrect.", "danger")
                 else:
                     tbl = "pending_registrations" if is_pending else "students"
                     conn.execute(f"UPDATE {tbl} SET password_hash=? WHERE id=?", (hash_password(new_pw), sid))
                     if not is_pending:
-                        from app.core.sessions import revoke_all_user_web_sessions
-                        revoke_all_user_web_sessions("student", sid)
+                        from app.core.sessions import create_server_session
+                        new_sid = create_server_session(
+                            "student",
+                            sid,
+                            ip_addr=(request.remote_addr or ""),
+                            user_agent=(request.headers.get("User-Agent") or ""),
+                            revoke_others=True,
+                            conn=conn,
+                        )
+                        if new_sid:
+                            session["student_sid"] = new_sid
                     conn.commit()
-                    flash("Password updated successfully.", "success")
+                    flash("Password updated successfully and all other sessions signed out.", "success")
                 return redirect(url_for("student.student_profile"))
 
             phone, p_err = validate_phone(request.form.get("phone"), required=False)

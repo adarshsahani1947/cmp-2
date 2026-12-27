@@ -26,7 +26,100 @@ from app.modules.examinations.engine import (
     utc_now,
     utc_now_iso,
 )
-from app.modules.examinations.engine.question_bank import get_question
+from app.modules.examinations.engine.question_bank import get_question, hydrate_questions_media
+
+
+def list_categories(*, include_counts: bool = True, only_active: bool = True) -> List[Dict[str, Any]]:
+    """Return exam categories from `exam_categories` with live published test counts."""
+    conn = get_db_connection()
+    try:
+        where = "WHERE c.is_active = 1" if only_active else ""
+        if include_counts:
+            rows = conn.execute(
+                f"""
+                SELECT c.*,
+                    (SELECT COUNT(*) FROM mock_tests mt WHERE mt.category_id = c.id AND mt.status IN ('published', 'scheduled')) AS published_count,
+                    (SELECT COUNT(*) FROM mock_tests mt WHERE mt.category_id = c.id) AS total_count
+                FROM exam_categories c
+                {where}
+                ORDER BY
+                    CASE c.code
+                        WHEN 'BSSC' THEN 1
+                        WHEN 'BPSC' THEN 2
+                        WHEN 'CSBC' THEN 3
+                        WHEN 'BPSSC' THEN 4
+                        WHEN 'SSC' THEN 5
+                        WHEN 'RAILWAY' THEN 6
+                        WHEN 'BANKING' THEN 7
+                        WHEN 'SCHOOL' THEN 8
+                        WHEN 'STATE_EXAMS' THEN 9
+                        ELSE 20
+                    END,
+                    c.name_en COLLATE NOCASE ASC
+                """
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                f"SELECT * FROM exam_categories c {where} ORDER BY c.name_en COLLATE NOCASE ASC"
+            ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def create_category(name_en: str, *, name_hi: str = "", code: str = "", description: str = "") -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    clean_en = " ".join(str(name_en or "").strip().split())[:80]
+    if len(clean_en) < 2:
+        return None, "Category name must be at least 2 characters."
+    clean_code = (
+        "".join(ch for ch in (code or clean_en).upper().replace(" ", "_") if ch.isalnum() or ch == "_")[:32]
+        or "CUSTOM_CAT"
+    )
+    now = utc_now_iso()
+    with db_transaction() as conn:
+        existing = conn.execute(
+            "SELECT * FROM exam_categories WHERE UPPER(code) = ? OR LOWER(name_en) = LOWER(?) LIMIT 1",
+            (clean_code, clean_en),
+        ).fetchone()
+        if existing:
+            if int(existing["is_active"] or 0) == 0:
+                conn.execute("UPDATE exam_categories SET is_active = 1 WHERE id = ?", (int(existing["id"]),))
+            return dict(existing), None
+        cur = conn.execute(
+            """
+            INSERT INTO exam_categories (tenant_id, code, name_en, name_hi, description, is_active, created_at_utc)
+            VALUES (1, ?, ?, ?, ?, 1, ?)
+            """,
+            (clean_code, clean_en, str(name_hi or "").strip()[:80], str(description or "").strip()[:240], now),
+        )
+        row = conn.execute("SELECT * FROM exam_categories WHERE id = ?", (int(cur.lastrowid),)).fetchone()
+        return (dict(row) if row else None), None
+
+
+def _resolve_category_id(conn: Any, data: Dict[str, Any], title: str, subject: str) -> Optional[int]:
+    raw_cid = data.get("category_id")
+    if raw_cid not in (None, "", 0, "0"):
+        try:
+            row = conn.execute("SELECT id FROM exam_categories WHERE id = ?", (int(raw_cid),)).fetchone()
+            if row:
+                return int(row["id"])
+        except Exception:
+            pass
+    raw_code = str(data.get("category_code") or data.get("exam_category") or data.get("category") or "").strip()
+    if raw_code:
+        row = conn.execute(
+            "SELECT id FROM exam_categories WHERE UPPER(code) = UPPER(?) OR LOWER(name_en) = LOWER(?) OR LOWER(name_en) LIKE LOWER(?) LIMIT 1",
+            (raw_code, raw_code, f"%{raw_code}%"),
+        ).fetchone()
+        if row:
+            return int(row["id"])
+    from exam_system.database.migrations import _infer_category_code
+    inferred = _infer_category_code(title, subject)
+    row = conn.execute("SELECT id FROM exam_categories WHERE UPPER(code) = ? LIMIT 1", (inferred,)).fetchone()
+    if row:
+        return int(row["id"])
+    fallback = conn.execute("SELECT id FROM exam_categories WHERE is_active = 1 ORDER BY id ASC LIMIT 1").fetchone()
+    return int(fallback["id"]) if fallback else None
 
 
 def _recalculate_test_totals(conn: Any, test_id: int) -> Tuple[int, float]:
@@ -108,10 +201,11 @@ def create_test(
     slug = slugify_title(title)
 
     with db_transaction() as conn:
+        category_id = _resolve_category_id(conn, data, title, str(data.get("subject") or "General"))
         cur = conn.execute(
             """
             INSERT INTO mock_tests (
-                slug, title, description, instructions, test_type, subject, topics_json,
+                category_id, slug, title, description, instructions, test_type, subject, topics_json,
                 total_questions, total_marks, duration_sec, starts_at_utc, ends_at_utc,
                 max_attempts, passing_marks, negative_marking_enabled,
                 default_pos_marks, default_neg_marks,
@@ -120,9 +214,10 @@ def create_test(
                 result_visibility, explanation_visibility, auto_submit_on_timeout,
                 status, version, created_by_role, created_by_id, created_by_name,
                 created_at_utc, updated_at_utc
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
             (
+                category_id,
                 slug,
                 title,
                 str(data.get("description") or "").strip()[:1000],
@@ -224,7 +319,15 @@ def get_test(
 ) -> Optional[Dict[str, Any]]:
     conn = get_db_connection()
     try:
-        row = conn.execute("SELECT * FROM mock_tests WHERE id = ?", (int(test_id),)).fetchone()
+        row = conn.execute(
+            """
+            SELECT mt.*, ec.code AS category_code, ec.name_en AS category_name, ec.name_hi AS category_name_hi
+            FROM mock_tests mt
+            LEFT JOIN exam_categories ec ON ec.id = mt.category_id
+            WHERE mt.id = ?
+            """,
+            (int(test_id),),
+        ).fetchone()
         if not row:
             return None
         test = dict(row)
@@ -265,6 +368,7 @@ def get_test(
                     q_parent = q_by_id.get(int(trow["question_id"]))
                     if q_parent is not None:
                         q_parent["tags"].append(str(trow["tag_name"]))
+                hydrate_questions_media(conn, q_by_id, include_solution_figures=include_answers)
                 if not include_answers:
                     for qd in q_by_id.values():
                         qd.pop("explanation_en", None)
@@ -343,10 +447,15 @@ def update_test(
     new_version = int(existing.get("version") or 1) + 1
 
     with db_transaction() as conn:
+        cat_id = (
+            _resolve_category_id(conn, data, title, str(data.get("subject") or existing["subject"]))
+            if ("category_id" in data or "category_code" in data or "exam_category" in data)
+            else existing.get("category_id")
+        )
         conn.execute(
             """
             UPDATE mock_tests SET
-                title = ?, description = ?, instructions = ?, test_type = ?, subject = ?,
+                category_id = ?, title = ?, description = ?, instructions = ?, test_type = ?, subject = ?,
                 topics_json = ?, duration_sec = ?, starts_at_utc = ?, ends_at_utc = ?,
                 max_attempts = ?, passing_marks = ?, negative_marking_enabled = ?,
                 default_pos_marks = ?, default_neg_marks = ?,
@@ -357,6 +466,7 @@ def update_test(
             WHERE id = ?
             """,
             (
+                cat_id,
                 title,
                 str(data.get("description") if "description" in data else existing["description"]).strip()[:1000],
                 str(data.get("instructions") if "instructions" in data else existing["instructions"]).strip()[:4000],
@@ -485,7 +595,10 @@ def duplicate_test(test_id: int, actor_role: str, actor_id: int, actor_name: str
     src = get_test(test_id, include_questions=True, include_answers=True)
     if not src:
         return None, "Mock test not found."
+    if not can_manage_resource(actor_role, actor_id, src.get("created_by_role", "admin"), src.get("created_by_id")):
+        return None, "Permission denied: you can only duplicate your own mock tests."
     payload = {
+        "category_id": src.get("category_id"),
         "title": f"{src['title']} (Copy)",
         "description": src["description"],
         "instructions": src["instructions"],
@@ -546,9 +659,11 @@ def list_tests_for_manager(actor_role: str, actor_id: int, status: str = "") -> 
         rows = conn.execute(
             f"""
             SELECT mt.*,
+                ec.code AS category_code, ec.name_en AS category_name, ec.name_hi AS category_name_hi,
                 (SELECT COUNT(*) FROM mock_test_attempts a WHERE a.test_id = mt.id AND a.status IN ('submitted','auto_submitted')) AS completed_attempts,
                 (SELECT COUNT(*) FROM mock_test_attempts a WHERE a.test_id = mt.id AND a.status IN ('in_progress','paused')) AS active_attempts
             FROM mock_tests mt
+            LEFT JOIN exam_categories ec ON ec.id = mt.category_id
             WHERE {' AND '.join(where)}
             ORDER BY mt.id DESC
             """,
@@ -566,9 +681,14 @@ def list_tests_for_student(user_role: str, user_id: int) -> Dict[str, Any]:
     try:
         test_rows = conn.execute(
             """
-            SELECT * FROM mock_tests
-            WHERE status IN ('published', 'scheduled')
-            ORDER BY id DESC
+            SELECT mt.*,
+                   COALESCE(ec.code, 'CUSTOM') AS category_code,
+                   COALESCE(ec.name_en, 'General / Custom') AS category_name,
+                   COALESCE(ec.name_hi, '') AS category_name_hi
+            FROM mock_tests mt
+            LEFT JOIN exam_categories ec ON ec.id = mt.category_id
+            WHERE mt.status IN ('published', 'scheduled')
+            ORDER BY mt.id DESC
             """
         ).fetchall()
         att_rows = conn.execute(
@@ -734,8 +854,23 @@ def list_tests_for_student(user_role: str, user_id: int) -> Dict[str, Any]:
             else:
                 active.append(t)
 
+    cat_counts: Dict[str, Dict[str, Any]] = {}
+    for t in available:
+        cc = str(t.get("category_code") or "CUSTOM")
+        if cc not in cat_counts:
+            cat_counts[cc] = {
+                "code": cc,
+                "name_en": str(t.get("category_name") or "General / Custom"),
+                "name_hi": str(t.get("category_name_hi") or ""),
+                "count": 0,
+            }
+        cat_counts[cc]["count"] += 1
+    cat_order = {"BSSC": 1, "BPSC": 2, "CSBC": 3, "BPSSC": 4, "SSC": 5, "RAILWAY": 6, "BANKING": 7, "SCHOOL": 8, "STATE_EXAMS": 9, "CUSTOM": 99}
+    categories_summary = sorted(cat_counts.values(), key=lambda x: (cat_order.get(x["code"], 50), x["name_en"].lower()))
+
     return {
         "available": available,
+        "categories": categories_summary,
         "upcoming": upcoming,
         "active": active,
         "resumable": resumable,

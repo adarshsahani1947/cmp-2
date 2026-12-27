@@ -230,21 +230,24 @@ def _row_to_question_payload(row: Dict[str, Any]) -> Dict[str, Any]:
             "difficulty": str(row.get("difficulty") or "medium").strip().lower(),
             "pos_marks": float(row.get("pos_marks") if row.get("pos_marks") is not None else 4.0),
             "neg_marks": float(row.get("neg_marks") if row.get("neg_marks") is not None else 1.0),
-            "image_url": str(row.get("image_url") or "").strip(),
-            "solution_image_url": str(row.get("solution_image_url") or "").strip(),
+            "image_url": str(row.get("image_url") or row.get("img") or "").strip(),
+            "solution_image_url": str(row.get("solution_image_url") or row.get("sol_img") or "").strip(),
             "passage_text": passage_text,
             "table_en_json": table_en_json,
             "table_hi_json": table_hi_json,
+            "tables": row.get("tables") if isinstance(row.get("tables"), list) else None,
+            "figures": row.get("figures") if isinstance(row.get("figures"), list) else None,
             "math_enabled": math_on,
             "status": str(row.get("status") or "published").strip().lower(),
             "options": options,
             "tags": tags,
         }
 
-    # Case 2: Legacy BSSC bilingual JSON format (q_en, q_hi, opts_en, opts_hi, ans, sol_en, sol_hi)
-    if "opts_en" in row or "q_en" in row:
+    # Case 2: Legacy BSSC bilingual JSON format (q_en/en, q_hi/hi, opts_en, opts_hi, ans, sol_en/exp, sol_hi)
+    if "opts_en" in row or "q_en" in row or ("en" in row and ("opts_en" in row or "opts_hi" in row)):
         opts_en = row.get("opts_en") or []
         opts_hi = row.get("opts_hi") or []
+        opts_img = row.get("opts_img") or []
         ans_keys = _parse_correct_keys(row.get("ans") or row.get("correct_options") or "A")
         options = []
         max_len = max(len(opts_en), len(opts_hi), 4)
@@ -252,38 +255,44 @@ def _row_to_question_payload(row: Dict[str, Any]) -> Dict[str, Any]:
             key = chr(65 + i)
             te = str(opts_en[i]).strip() if i < len(opts_en) else ""
             th = str(opts_hi[i]).strip() if i < len(opts_hi) else ""
-            if not te and not th:
+            oimg = str(opts_img[i]).strip() if i < len(opts_img) and opts_img[i] else ""
+            if not te and not th and not oimg:
                 continue
             options.append({
                 "option_key": key,
                 "option_text_en": te,
                 "option_text_hi": th,
+                "image_url": oimg,
                 "is_correct": key in ans_keys,
             })
         table_en_json = _normalize_table_json(row.get("table_en_json") or row.get("table_en") or row.get("table"))
         table_hi_json = _normalize_table_json(row.get("table_hi_json") or row.get("table_hi"))
         passage_text = _parse_passage(row)
         tags = _parse_tags(row.get("tags"))
-        exp_en = str(row.get("sol_en") or row.get("explanation_en") or "").strip()
-        exp_hi = str(row.get("sol_hi") or row.get("explanation_hi") or "").strip()
+        exp_en = str(row.get("sol_en") or row.get("exp_en") or row.get("explanation_en") or row.get("exp") or "").strip()
+        exp_hi = str(row.get("sol_hi") or row.get("exp_hi") or row.get("explanation_hi") or "").strip()
         exp_en, exp_hi, tags, _ = _apply_ai_explanation_tag(exp_en, exp_hi, tags, _extract_is_ai_flag(row))
-        q_en = str(row.get("q_en") or "").strip()
-        q_hi = str(row.get("q_hi") or "").strip()
+        q_en = str(row.get("q_en") or row.get("en") or "").strip()
+        q_hi = str(row.get("q_hi") or row.get("hi") or "").strip()
         return {
             "question_type": _normalize_q_type(row.get("question_type"), len(ans_keys), has_table=bool(table_en_json)),
             "question_text_en": q_en,
             "question_text_hi": q_hi,
             "explanation_en": exp_en,
             "explanation_hi": exp_hi,
-            "subject": str(row.get("section") or row.get("subject") or "General").strip(),
+            "subject": str(row.get("section") or row.get("sec") or row.get("subject") or "General").strip(),
             "topic": str(row.get("topic") or "").strip(),
             "chapter": str(row.get("chapter") or "").strip(),
             "difficulty": str(row.get("difficulty") or "medium").strip().lower(),
             "pos_marks": float(row.get("pos_marks") if row.get("pos_marks") is not None else 4.0),
             "neg_marks": float(row.get("neg_marks") if row.get("neg_marks") is not None else 1.0),
+            "image_url": str(row.get("image_url") or row.get("img") or "").strip(),
+            "solution_image_url": str(row.get("solution_image_url") or row.get("sol_img") or "").strip(),
             "passage_text": passage_text,
             "table_en_json": table_en_json,
             "table_hi_json": table_hi_json,
+            "tables": row.get("tables") if isinstance(row.get("tables"), list) else None,
+            "figures": row.get("figures") if isinstance(row.get("figures"), list) else None,
             "math_enabled": _has_latex_math(q_en, q_hi, exp_en, exp_hi, passage_text),
             "status": "published",
             "options": options,
@@ -450,12 +459,49 @@ def extract_json_from_text_or_html(raw_text: str) -> Tuple[Optional[Any], Option
 
 def _import_parsed_payload(parsed: Any, actor_role: str, actor_id: int) -> Dict[str, Any]:
     paper_meta: Dict[str, Any] = {}
+    images_map: Dict[str, str] = {}
     if isinstance(parsed, dict):
         rows = parsed.get("questions") or []
+        if isinstance(parsed.get("images"), dict):
+            images_map = {str(k): str(v) for k, v in parsed["images"].items() if v}
         if isinstance(parsed.get("paper_meta"), dict):
-            paper_meta = parsed["paper_meta"]
+            paper_meta = dict(parsed["paper_meta"])
         elif parsed.get("title"):
-            paper_meta = {"title": parsed.get("title"), "duration_mins": parsed.get("duration_mins", 60)}
+            paper_meta = {
+                "title": parsed.get("title"),
+                "subject": parsed.get("subject") or parsed.get("exam_category") or "General",
+                "exam_category": parsed.get("exam_category") or parsed.get("category") or "",
+                "duration_mins": parsed.get("duration_mins", 60),
+                "default_pos_marks": parsed.get("pos_marks") if parsed.get("pos_marks") is not None else parsed.get("default_pos_marks", 4.0),
+                "default_neg_marks": parsed.get("neg_marks") if parsed.get("neg_marks") is not None else parsed.get("default_neg_marks", 1.0),
+            }
+        # Resolve top-level `images` keys (`img`, `sol_img`, `opts_img`) into each question row so figures seed into DB!
+        if images_map:
+            enriched_rows = []
+            for r in rows:
+                if not isinstance(r, dict):
+                    continue
+                rc = dict(r)
+                for src_k, dst_k in (("img", "image_url"), ("sol_img", "solution_image_url")):
+                    raw_ref = str(rc.get(src_k) or rc.get(dst_k) or "").strip()
+                    if raw_ref and raw_ref in images_map:
+                        rc[dst_k] = images_map[raw_ref]
+                    elif raw_ref and not rc.get(dst_k):
+                        rc[dst_k] = raw_ref
+                if isinstance(rc.get("opts_img"), list):
+                    rc["opts_img"] = [images_map.get(str(x), str(x)) if x else "" for x in rc["opts_img"]]
+                if isinstance(rc.get("figures"), list):
+                    norm_figs = []
+                    for fg in rc["figures"]:
+                        if isinstance(fg, dict):
+                            fgc = dict(fg)
+                            fk = str(fgc.get("image_url") or fgc.get("img") or fgc.get("key") or "").strip()
+                            if fk in images_map:
+                                fgc["image_url"] = images_map[fk]
+                            norm_figs.append(fgc)
+                    rc["figures"] = norm_figs
+                enriched_rows.append(rc)
+            rows = enriched_rows
     elif isinstance(parsed, list):
         rows = parsed
     else:
@@ -626,6 +672,8 @@ def export_questions_json(filters: Dict[str, Any]) -> str:
         topic=filters.get("topic", ""),
         difficulty=filters.get("difficulty", ""),
         status=filters.get("status", ""),
+        owner_role=filters.get("owner_role", ""),
+        owner_id=filters.get("owner_id"),
         per_page=100,
         page=1,
         include_answers=True,
@@ -639,6 +687,8 @@ def export_questions_csv(filters: Dict[str, Any]) -> str:
         topic=filters.get("topic", ""),
         difficulty=filters.get("difficulty", ""),
         status=filters.get("status", ""),
+        owner_role=filters.get("owner_role", ""),
+        owner_id=filters.get("owner_id"),
         per_page=100,
         page=1,
         include_answers=True,

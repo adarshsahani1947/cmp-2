@@ -24,54 +24,61 @@
     </header>
 
     <div class="cbt-gate-body">
-      <main class="cbt-gate-main">
-        {% include "layout/_flash_messages.html" %}
-        <h1 style="text-align:center;margin:0 0 16px;font-size:1.55rem;">{{ test.title }}</h1>
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--bg-surface-alt);border-radius:var(--radius-md);margin-bottom:18px;font-weight:800;font-size:0.95rem;flex-wrap:wrap;gap:8px;">
-          <span>⏱ Duration: {{ (test.duration_sec // 60) }} Mins</span>
-          <span>🏆 Maximum Marks: {{ test.total_marks|int }}</span>
-        </div>
+      <div class="cbt-gate-col">
+        <main class="cbt-gate-main">
+          {% include "layout/_flash_messages.html" %}
+          <h1 style="text-align:center;margin:0 0 14px;font-size:1.38rem;">{{ test.title }}</h1>
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:11px 14px;background:var(--bg-surface-alt);border-radius:var(--radius-md);margin-bottom:14px;font-weight:800;font-size:0.9rem;flex-wrap:wrap;gap:8px;">
+            <span>⏱ Duration: {{ (test.duration_sec // 60) }} Mins</span>
+            <span>🏆 Maximum Marks: {{ test.total_marks|int }}</span>
+          </div>
 
-        <h3 style="margin:0 0 10px;">Read the following instructions carefully:</h3>
-        <ol style="line-height:1.8;font-size:0.92rem;padding-left:20px;">
-          <li>The test contains <strong>{{ test.total_questions }}</strong> total questions.</li>
-          <li>You must finish the test within <strong>{{ (test.duration_sec // 60) }} minutes</strong> (server-controlled timer).</li>
-          <li>You will be awarded <strong>+{{ test.default_pos_marks }}</strong> mark(s) for each correct answer
-            {% if test.negative_marking_enabled and test.default_neg_marks %}
-              and <strong style="color:var(--danger);">-{{ test.default_neg_marks }}</strong> mark(s) will be deducted for each wrong answer.
-            {% else %}
-              with <strong>no negative marking</strong>.
+          <h3 style="margin:0 0 8px;font-size:0.98rem;">Read the following instructions carefully:</h3>
+          <ol style="line-height:1.72;font-size:0.9rem;padding-left:20px;margin:0;">
+            <li>The test contains <strong>{{ test.total_questions }}</strong> total questions.</li>
+            <li>You must finish the test within <strong>{{ (test.duration_sec // 60) }} minutes</strong> (server-controlled timer).</li>
+            <li>You will be awarded <strong>+{{ test.default_pos_marks }}</strong> mark(s) for each correct answer
+              {% if test.negative_marking_enabled and test.default_neg_marks %}
+                and <strong style="color:var(--danger);">-{{ test.default_neg_marks }}</strong> mark(s) will be deducted for each wrong answer.
+              {% else %}
+                with <strong>no negative marking</strong>.
+              {% endif %}
+            </li>
+            <li>There is <strong>no negative marking</strong> for unattempted questions.</li>
+            <li>{% if test.allow_pause %}Pausing and resuming is permitted according to examination rules.{% else %}Pausing is <strong>disabled</strong> for this examination.{% endif %}</li>
+            {% if test.max_attempts %}
+              <li>Maximum allowed attempts: <strong>{{ test.max_attempts }}</strong>.</li>
             {% endif %}
-          </li>
-          <li>There is <strong>no negative marking</strong> for unattempted questions.</li>
-          <li>{% if test.allow_pause %}Pausing and resuming is permitted according to examination rules.{% else %}Pausing is <strong>disabled</strong> for this examination.{% endif %}</li>
-          {% if test.max_attempts %}
-            <li>Maximum allowed attempts: <strong>{{ test.max_attempts }}</strong>.</li>
+          </ol>
+          {% if test.instructions %}
+            <div class="as-alert as-alert-info" style="margin-top:12px;font-weight:500;">{{ test.instructions }}</div>
           {% endif %}
-        </ol>
-        {% if test.instructions %}
-          <div class="as-alert as-alert-info" style="margin-top:12px;font-weight:500;">{{ test.instructions }}</div>
-        {% endif %}
+        </main>
 
-        <div style="margin-top:22px;padding-top:18px;border-top:1px solid var(--border-subtle);">
-          <div class="cmp-field" style="max-width:340px;">
-            <label for="defaultLangSelect">Choose your default language *</label>
-            <select id="defaultLangSelect" name="default_lang" class="cmp-select" required>
+        <div class="cbt-gate-ready-dock">
+          <div class="cbt-gate-lang-row">
+            <label for="defaultLangSelect" style="font-weight:700;font-size:0.86rem;white-space:nowrap;">Choose your default language *</label>
+            <select id="defaultLangSelect" name="default_lang" class="cmp-select" style="max-width:220px;padding:6px 10px;" required>
               <option value="">-- Select Language --</option>
               <option value="en">English</option>
               <option value="hi">Hindi (हिन्दी)</option>
             </select>
           </div>
-          <p style="font-size:0.82rem;color:var(--danger);margin:6px 0 14px;">
-            Please note all questions will appear in your default language. You can also switch language for any individual question during the exam.
+          <p style="font-size:0.76rem;color:var(--danger);margin:4px 0 8px;line-height:1.35;">
+            All questions will appear in your default language. You can also switch language for any individual question during the exam.
           </p>
 
-          <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:0.9rem;font-weight:700;padding:12px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--bg-surface-alt);">
-            <input type="checkbox" id="declarationCheckbox" name="declaration" value="1" required style="margin-top:3px;width:18px;height:18px;" />
+          <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;font-size:0.84rem;font-weight:700;padding:8px 10px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--bg-surface-alt);margin-bottom:10px;">
+            <input type="checkbox" id="declarationCheckbox" name="declaration" value="1" required style="margin-top:2px;width:17px;height:17px;flex-shrink:0;" />
             <span>I have understood and agree to all the instructions.</span>
           </label>
+
+          <footer class="cbt-gate-footer cbt-gate-footer-inline">
+            <a href="{{ url_for('mocktest.pre_exam_instructions', test_id=test.id) }}" class="cmp-btn cmp-btn-secondary">← Previous</a>
+            <button type="submit" id="readyBeginBtn" class="cmp-btn cmp-btn-mint" disabled>I am ready to begin</button>
+          </footer>
         </div>
-      </main>
+      </div>
 
       <aside class="cbt-gate-profile">
         <div class="cbt-avatar-lg">{{ (actor.name or 'C')[:1]|upper }}</div>
@@ -81,11 +88,6 @@
         {% endif %}
       </aside>
     </div>
-
-    <footer class="cbt-gate-footer">
-      <a href="{{ url_for('mocktest.pre_exam_instructions', test_id=test.id) }}" class="cmp-btn cmp-btn-secondary">← Previous</a>
-      <button type="submit" id="readyBeginBtn" class="cmp-btn cmp-btn-mint cmp-btn-lg" disabled>I am ready to begin</button>
-    </footer>
   </form>
 
   <script src="{{ static_v('js/core/app.js') }}"></script>

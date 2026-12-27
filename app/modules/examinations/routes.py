@@ -153,14 +153,34 @@ def public_catalog() -> Any:
     conn = get_exam_db_connection()
     try:
         rows = conn.execute(
-            "SELECT * FROM mock_tests WHERE status = 'published' ORDER BY id DESC"
+            """
+            SELECT mt.*,
+                   COALESCE(ec.code, 'CUSTOM') AS category_code,
+                   COALESCE(ec.name_en, 'General / Custom') AS category_name,
+                   COALESCE(ec.name_hi, '') AS category_name_hi
+            FROM mock_tests mt
+            LEFT JOIN exam_categories ec ON ec.id = mt.category_id
+            WHERE mt.status = 'published'
+            ORDER BY mt.id DESC
+            """
         ).fetchall()
     finally:
         conn.close()
+    tests_list = [dict(r) for r in rows]
+    cat_map: Dict[str, Dict[str, Any]] = {}
+    for t in tests_list:
+        cc = str(t.get("category_code") or "CUSTOM")
+        if cc not in cat_map:
+            cat_map[cc] = {"code": cc, "name_en": t.get("category_name") or "General", "name_hi": t.get("category_name_hi") or "", "count": 0}
+        cat_map[cc]["count"] += 1
+    cat_order = {"BSSC": 1, "BPSC": 2, "CSBC": 3, "BPSSC": 4, "SSC": 5, "RAILWAY": 6, "BANKING": 7, "SCHOOL": 8, "STATE_EXAMS": 9, "CUSTOM": 99}
+    categories = sorted(cat_map.values(), key=lambda x: (cat_order.get(x["code"], 50), x["name_en"].lower()))
     return render_template(
         "mocktest/public_catalog.html",
         actor=actor,
-        tests=[dict(r) for r in rows],
+        tests=tests_list,
+        categories=categories,
+        active_category=(request.args.get("category") or "").strip().upper(),
     )
 
 
@@ -379,11 +399,26 @@ def guest_exam_tests() -> Any:
     eligible_tests = [t for t in (catalog.get("available") or []) if _eligible(t)]
     resumable = [t for t in (catalog.get("resumable") or []) if _eligible(t)]
     completed = [t for t in (catalog.get("completed") or []) if _eligible(t)]
+    gcat_map: Dict[str, Dict[str, Any]] = {}
+    for t in eligible_tests:
+        cc = str(t.get("category_code") or "CUSTOM")
+        if cc not in gcat_map:
+            gcat_map[cc] = {
+                "code": cc,
+                "name_en": str(t.get("category_name") or "General / Custom"),
+                "name_hi": str(t.get("category_name_hi") or ""),
+                "count": 0,
+            }
+        gcat_map[cc]["count"] += 1
+    cat_order = {"BSSC": 1, "BPSC": 2, "CSBC": 3, "BPSSC": 4, "SSC": 5, "RAILWAY": 6, "BANKING": 7, "SCHOOL": 8, "STATE_EXAMS": 9, "CUSTOM": 99}
+    guest_categories = sorted(gcat_map.values(), key=lambda x: (cat_order.get(x["code"], 50), x["name_en"].lower()))
     return render_template(
         "mocktest/guest_tests.html",
         guest=guest,
         actor=actor,
         available_tests=eligible_tests,
+        categories=guest_categories,
+        active_category=(request.args.get("category") or "").strip().upper(),
         resumable_tests=resumable,
         completed_tests=completed,
     )
@@ -474,6 +509,7 @@ def manage_console() -> Any:
     if deny:
         return deny
     tests = test_manager.list_tests_for_manager(actor["role"], actor["id"])
+    categories = test_manager.list_categories(include_counts=True)
     q_summary = question_bank.list_questions(
         owner_role="" if actor["role"] == "admin" else "teacher",
         owner_id=None if actor["role"] == "admin" else actor["id"],
@@ -485,6 +521,7 @@ def manage_console() -> Any:
         "mocktest/manage.html",
         actor=actor,
         tests=tests,
+        categories=categories,
         question_total=q_summary["total"],
         recent_questions=q_summary["items"],
     )
@@ -521,6 +558,7 @@ def student_dashboard() -> Any:
         "mocktest/student_dashboard.html",
         actor=actor,
         catalog=catalog,
+        active_category=(request.args.get("category") or "").strip().upper(),
         perf=perf,
     )
 
@@ -672,7 +710,7 @@ def api_question_duplicate(question_id: int) -> Any:
         return deny
     q, err = question_bank.duplicate_question(question_id, actor["role"], actor["id"])
     if err or not q:
-        return jsonify({"ok": False, "error": err or "Duplicate failed."}), 400
+        return jsonify({"ok": False, "error": err or "Duplicate failed."}), 403 if "permission" in (err or "").lower() else 400
     return jsonify({"ok": True, "data": q, "error": None}), 201
 
 
@@ -797,12 +835,135 @@ def api_questions_export() -> Any:
         "subject": (request.args.get("subject") or "").strip(),
         "topic": (request.args.get("topic") or "").strip(),
         "difficulty": (request.args.get("difficulty") or "").strip(),
+        "owner_role": "" if actor["role"] == "admin" else "teacher",
+        "owner_id": None if actor["role"] == "admin" else actor["id"],
     }
     if fmt == "csv":
         data = importers.export_questions_csv(filters)
         return Response(data, mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=question_bank.csv"})
     data = importers.export_questions_json(filters)
     return Response(data, mimetype="application/json", headers={"Content-Disposition": "attachment; filename=question_bank.json"})
+
+
+@mocktest_bp.route("/api/categories", methods=["GET", "POST"])
+def api_categories() -> Any:
+    actor, deny = _require_mock_manager()
+    if deny:
+        return deny
+    if request.method == "GET":
+        return jsonify({"ok": True, "data": {"categories": test_manager.list_categories(include_counts=True)}, "error": None})
+    body = request.get_json(silent=True) or request.form
+    cat, err = test_manager.create_category(
+        str(body.get("name_en") or body.get("name") or ""),
+        name_hi=str(body.get("name_hi") or ""),
+        code=str(body.get("code") or ""),
+        description=str(body.get("description") or ""),
+    )
+    if err or not cat:
+        return jsonify({"ok": False, "error": err or "Could not create category."}), 400
+    return jsonify({"ok": True, "data": cat, "categories": test_manager.list_categories(include_counts=True), "error": None}), 201
+
+
+@mocktest_bp.route("/api/tests/create-from-file", methods=["POST"])
+def api_create_test_from_file() -> Any:
+    """Create a categorized Mock Test while seeding all questions, options, tables & figures from an uploaded JSON/HTML/CSV/XLSX file directly into Exam DB."""
+    actor, deny = _require_mock_manager()
+    if deny:
+        return deny
+    if is_rate_limited("mock_test_seed_file", max_attempts=30, window_sec=300):
+        return jsonify({"ok": False, "error": "Too many upload requests. Please wait."}), 429
+
+    f = request.files.get("paper_file") or request.files.get("file")
+    import_res: Dict[str, Any] = {"imported_count": 0, "failed_count": 0, "created_ids": [], "paper_meta": {}, "errors": []}
+    source_fname = ""
+    if f and f.filename:
+        source_fname = (f.filename or "").strip()[:140]
+        fname_lc = source_fname.lower()
+        raw = f.read()
+        if len(raw) > 8 * 1024 * 1024:
+            return jsonify({"ok": False, "error": "Uploaded question paper file exceeds 8 MB limit."}), 400
+        if fname_lc.endswith(".xlsx"):
+            if not raw.startswith(b"PK\x03\x04"):
+                return jsonify({"ok": False, "error": "Invalid Excel (.xlsx) signature."}), 400
+            import_res = importers.import_questions_excel(raw, actor["role"], actor["id"])
+        elif fname_lc.endswith((".html", ".htm")):
+            import_res = importers.import_questions_html(raw.decode("utf-8", errors="replace"), actor["role"], actor["id"])
+        elif fname_lc.endswith(".csv"):
+            import_res = importers.import_questions_csv(raw.decode("utf-8", errors="replace"), actor["role"], actor["id"])
+        else:
+            import_res = importers.import_questions_json(raw.decode("utf-8", errors="replace"), actor["role"], actor["id"])
+
+    form = request.form
+    paper_meta = import_res.get("paper_meta") or {}
+    manual_qids = [int(x.strip()) for x in str(form.get("question_ids") or "").split(",") if x.strip().isdigit() and int(x.strip()) > 0]
+    all_qids = list(dict.fromkeys(manual_qids + [int(x) for x in (import_res.get("created_ids") or [])]))
+    if f and f.filename and not import_res.get("created_ids"):
+        first_err = ((import_res.get("errors") or [{}])[0]).get("error") or "No valid questions found in uploaded file."
+        return jsonify({"ok": False, "error": f"Question paper import failed: {first_err}", "import_result": import_res}), 400
+
+    raw_title = (form.get("title") or paper_meta.get("title") or "").strip()
+    raw_cat_id = (form.get("category_id") or "").strip()
+    raw_cat_new = (form.get("new_category_name") or "").strip()
+    cat_id_val: Optional[int] = int(raw_cat_id) if raw_cat_id.isdigit() else None
+    if raw_cat_new:
+        new_cat, _ = test_manager.create_category(raw_cat_new)
+        if new_cat:
+            cat_id_val = int(new_cat["id"])
+
+    def _cb(name: str, default: bool = False) -> bool:
+        val = form.get(name)
+        if val is None:
+            return default
+        return str(val).strip().lower() in ("1", "true", "on", "yes")
+
+    status_req = (form.get("status") or "draft").strip().lower()
+    if status_req == "published" and not all_qids:
+        status_req = "draft"
+
+    payload = {
+        "title": raw_title,
+        "category_id": cat_id_val,
+        "category_code": str(form.get("category_code") or paper_meta.get("exam_category") or ""),
+        "subject": (form.get("subject") or paper_meta.get("subject") or "General").strip(),
+        "test_type": (form.get("test_type") or "full_length").strip(),
+        "duration_mins": int(form.get("duration_mins") or paper_meta.get("duration_mins") or 60),
+        "per_question_time_limit_sec": int(form.get("per_question_time_limit_sec") or 0),
+        "max_attempts": int(form.get("max_attempts") or 0),
+        "default_pos_marks": float(form.get("default_pos_marks") if form.get("default_pos_marks") not in (None, "") else (paper_meta.get("default_pos_marks") or 4.0)),
+        "default_neg_marks": float(form.get("default_neg_marks") if form.get("default_neg_marks") not in (None, "") else (paper_meta.get("default_neg_marks") or 1.0)),
+        "passing_marks": float(form.get("passing_marks") or 0.0),
+        "result_visibility": (form.get("result_visibility") or "immediate").strip(),
+        "explanation_visibility": (form.get("explanation_visibility") or "immediate").strip(),
+        "negative_marking_enabled": _cb("negative_marking_enabled", True),
+        "randomize_questions": _cb("randomize_questions", False),
+        "randomize_options": _cb("randomize_options", False),
+        "allow_pause": _cb("allow_pause", True),
+        "allow_resume": _cb("allow_resume", True),
+        "auto_submit_on_timeout": _cb("auto_submit_on_timeout", True),
+        "instructions": (form.get("instructions") or "").strip(),
+        "status": status_req,
+        "question_ids": all_qids,
+    }
+    t, err = test_manager.create_test(payload, actor["role"], actor["id"], actor["name"])
+    if err or not t:
+        return jsonify({"ok": False, "error": err or "Could not create test."}), 400
+    if source_fname and import_res.get("imported_count", 0) > 0:
+        try:
+            with exam_db_transaction() as econn:
+                from app.modules.examinations.engine import utc_now_iso
+                econn.execute(
+                    "INSERT INTO exam_import_batches (tenant_id, exam_id, source_filename, language, question_count, warnings_json, imported_by, created_at_utc) VALUES (1, ?, ?, 'both', ?, '[]', ?, ?)",
+                    (int(t["id"]), source_fname, int(import_res["imported_count"]), f"{actor['role']}:{actor['id']}", utc_now_iso()),
+                )
+        except Exception:
+            pass
+    log_structured_event(
+        "mock_test_created_from_file",
+        actor["role"],
+        actor["id"],
+        {"test_id": t["id"], "seeded_questions": import_res.get("imported_count", 0), "category_id": t.get("category_id")},
+    )
+    return jsonify({"ok": True, "data": t, "import_result": import_res, "error": None}), 201
 
 
 # ------------------------------------------------------------------------------
@@ -863,7 +1024,7 @@ def api_test_duplicate(test_id: int) -> Any:
         return deny
     t, err = test_manager.duplicate_test(test_id, actor["role"], actor["id"], actor["name"])
     if err or not t:
-        return jsonify({"ok": False, "error": err or "Duplicate failed."}), 400
+        return jsonify({"ok": False, "error": err or "Duplicate failed."}), 403 if "permission" in (err or "").lower() else 400
     return jsonify({"ok": True, "data": t, "error": None}), 201
 
 

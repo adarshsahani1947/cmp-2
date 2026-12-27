@@ -109,7 +109,7 @@
           : 'GK, गणित, शब्द अर्थ या पोर्टल सहायता पूछें...');
     }
     if (sendBtn) sendBtn.textContent = lang === 'en' ? 'Send' : 'भेजें';
-    const labelMap = { hi: 'Multi-Source AI • हिंदी', en: 'Multi-Source AI • English', both: 'Multi-Source AI • HI+EN' };
+    const labelMap = { hi: 'VidyaAI • हिंदी', en: 'VidyaAI • English', both: 'VidyaAI • HI+EN' };
     setStatus(roleLabel ? `${roleLabel} • ${labelMap[lang]}` : labelMap[lang]);
     renderSuggestions();
   }
@@ -227,14 +227,14 @@
     if (currentLang === 'en') {
       appendMsg(
         'bot',
-        'Hello! I am your Multi-Source AI Copilot. I search Wikipedia (HI/EN), Wikidata, DuckDuckGo, Dictionary & optional free Gemini (Google Search Grounding) / Groq / OpenRouter models — plus step-by-step Math/Reasoning and live role-scoped portal help!',
-        'Multi-Source AI • Ready'
+        'Hello! I am VidyaAI Copilot — your role-aware portal & study assistant. Ask me about your own dashboard, attendance, fees, mock tests, or any GK/Math/Vocab topic. Your account data stays strictly private to your role.',
+        'VidyaAI Copilot • Ready'
       );
     } else {
       appendMsg(
         'bot',
-        'नमस्ते! मैं आपका मल्टी-सोर्स AI Copilot हूँ। मैं Wikipedia (HI/EN), Wikidata, DuckDuckGo, Dictionary और कॉन्फ़िगर होने पर मुफ़्त Gemini (Google Search) / Groq / OpenRouter मॉडल से सटीक उत्तर देता हूँ — साथ ही गणित/तर्क हल और आपके पोर्टल कार्य में मदद करता हूँ।',
-        'मल्टी-सोर्स AI • तैयार'
+        'नमस्ते! मैं VidyaAI Copilot (विद्याAI सहपाठी) हूँ। मैं आपके पोर्टल कार्यों (प्रोफ़ाइल, उपस्थिति, शुल्क, मॉक टेस्ट, परीक्षा प्रबंधन) और GK / गणित / शब्द अर्थ में तुरंत सहायता करता हूँ — पूरी गोपनीयता व सुरक्षा के साथ।',
+        'VidyaAI Copilot • तैयार'
       );
     }
   }

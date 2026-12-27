@@ -172,6 +172,42 @@ EXAM_SCHEMA_DDL: List[str] = [
     )
     """,
     """
+    CREATE TABLE IF NOT EXISTS mock_question_tables (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        question_id INTEGER NOT NULL,
+        lang TEXT NOT NULL DEFAULT 'en',
+        title TEXT DEFAULT '',
+        headers_json TEXT NOT NULL DEFAULT '[]',
+        display_order INTEGER NOT NULL DEFAULT 1,
+        created_at_utc TEXT NOT NULL DEFAULT '',
+        FOREIGN KEY (question_id) REFERENCES mock_questions(id) ON DELETE CASCADE
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS mock_question_table_rows (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        table_id INTEGER NOT NULL,
+        row_index INTEGER NOT NULL DEFAULT 0,
+        cells_json TEXT NOT NULL DEFAULT '[]',
+        FOREIGN KEY (table_id) REFERENCES mock_question_tables(id) ON DELETE CASCADE
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS mock_question_figures (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        question_id INTEGER NOT NULL,
+        figure_role TEXT NOT NULL DEFAULT 'question',
+        option_key TEXT DEFAULT '',
+        caption_en TEXT DEFAULT '',
+        caption_hi TEXT DEFAULT '',
+        mime_type TEXT DEFAULT '',
+        image_url TEXT NOT NULL DEFAULT '',
+        display_order INTEGER NOT NULL DEFAULT 1,
+        created_at_utc TEXT NOT NULL DEFAULT '',
+        FOREIGN KEY (question_id) REFERENCES mock_questions(id) ON DELETE CASCADE
+    )
+    """,
+    """
     CREATE TABLE IF NOT EXISTS mock_test_questions (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         test_id INTEGER NOT NULL,
@@ -355,6 +391,9 @@ EXAM_INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_mq_subject_topic_diff ON mock_questions(subject, topic, difficulty, status)",
     "CREATE INDEX IF NOT EXISTS idx_mq_options_qid ON mock_question_options(question_id, display_order)",
     "CREATE INDEX IF NOT EXISTS idx_mq_tags_name ON mock_question_tags(tag_name)",
+    "CREATE INDEX IF NOT EXISTS idx_mq_tables_qid ON mock_question_tables(question_id, lang, display_order)",
+    "CREATE INDEX IF NOT EXISTS idx_mq_trows_tid ON mock_question_table_rows(table_id, row_index)",
+    "CREATE INDEX IF NOT EXISTS idx_mq_figs_qid ON mock_question_figures(question_id, figure_role, display_order)",
     "CREATE INDEX IF NOT EXISTS idx_mtq_test_order ON mock_test_questions(test_id, question_order)",
     "CREATE INDEX IF NOT EXISTS idx_mta_user_test_status ON mock_test_attempts(user_role, user_id, test_id, status)",
     "CREATE INDEX IF NOT EXISTS idx_mta_test_status ON mock_test_attempts(test_id, status)",
@@ -366,16 +405,168 @@ EXAM_INDEXES = [
 ]
 
 DEFAULT_CATEGORIES = [
-    ("BSSC", "BSSC", "बिहार कर्मचारी चयन आयोग", "Bihar Staff Selection Commission exams"),
-    ("BPSSC", "BPSSC", "बिहार पुलिस अवर सेवा आयोग", "Bihar Police Subordinate Services Commission"),
-    ("BIHAR_POLICE", "Bihar Police", "बिहार पुलिस", "Bihar Police Constable & Recruitment"),
-    ("BIHAR_DAROGA", "Bihar Police Daroga (SI)", "बिहार पुलिस दरोगा (SI)", "Sub-Inspector competitive exams"),
-    ("SSC", "SSC", "कर्मचारी चयन आयोग", "SSC CGL, CHSL, MTS, GD"),
-    ("RAILWAY", "Railway (RRB)", "रेलवे भर्ती बोर्ड", "RRB NTPC, Group D, ALP"),
-    ("BANKING", "Banking", "बैंकिंग परीक्षाएँ", "IBPS, SBI, RBI"),
+    ("BSSC", "BSSC", "बिहार कर्मचारी चयन आयोग", "BSSC CGL, Inter Level & Staff Selection exams"),
+    ("BPSC", "BPSC", "बिहार लोक सेवा आयोग", "BPSC Prelims, TRE & Combined Competitive exams"),
+    ("CSBC", "CSBC (Bihar Police)", "बिहार पुलिस सिपाही (CSBC)", "CSBC Bihar Police Constable, Fireman & Prohibition"),
+    ("BPSSC", "BPSSC / Bihar Daroga (SI)", "बिहार दरोगा / अवर सेवा आयोग", "BPSSC Sub-Inspector & Enforcement SI exams"),
+    ("SSC", "SSC", "कर्मचारी चयन आयोग", "SSC CGL, CHSL, MTS, GD Constable"),
+    ("RAILWAY", "Railway (RRB)", "रेलवे भर्ती बोर्ड", "RRB NTPC, Group D, ALP, Technician"),
+    ("BANKING", "Banking", "बैंकिंग परीक्षाएँ", "IBPS PO/Clerk, SBI, RBI Assistant"),
+    ("SCHOOL", "Class 9–12 / Board", "कक्षा 9–12 / बोर्ड परीक्षा", "BSEB, CBSE & Foundation Coaching Tests"),
     ("STATE_EXAMS", "Other State Exams", "अन्य राज्य स्तरीय परीक्षाएँ", "Configurable state-level examinations"),
-    ("CUSTOM", "Custom Examination", "कस्टम परीक्षा", "Institute-defined custom tests"),
+    ("CUSTOM", "General / Custom", "सामान्य / कस्टम परीक्षा", "Institute-defined custom mock tests"),
 ]
+
+
+def _infer_category_code(title: str, subject: str = "") -> str:
+    blob = f"{title or ''} {subject or ''}".upper()
+    if "BPSSC" in blob or "DAROGA" in blob or "SUB-INSPECTOR" in blob or " SUB INSPECTOR" in blob or "SI PRELIMS" in blob:
+        return "BPSSC"
+    if "BSSC" in blob:
+        return "BSSC"
+    if "BPSC" in blob:
+        return "BPSC"
+    if "CSBC" in blob or "BIHAR POLICE" in blob or "CONSTABLE" in blob:
+        return "CSBC"
+    if "RAILWAY" in blob or "RRB" in blob or "NTPC" in blob or "GROUP D" in blob:
+        return "RAILWAY"
+    if "BANK" in blob or "IBPS" in blob or "SBI " in blob or "RBI " in blob:
+        return "BANKING"
+    if "SSC" in blob:
+        return "SSC"
+    if re.search(r"\bCLASS\s*(9|10|11|12)\b|\bBOARD\b|\bMATRIC\b|\bINTERMEDIATE\b", blob):
+        return "SCHOOL"
+    return "CUSTOM"
+
+
+def _sync_single_question_relational_media(conn: Any, qid: int, t_en_json: str, t_hi_json: str, q_img: str, sol_img: str, now_iso: str) -> None:
+    """Persist table rows & figures for a question into normalized Exam DB tables."""
+    for lang_code, raw_json in (("en", t_en_json), ("hi", t_hi_json)):
+        s = str(raw_json or "").strip()
+        if not s:
+            continue
+        try:
+            parsed = json.loads(s)
+        except Exception:
+            continue
+        if isinstance(parsed, list):
+            rows = [r for r in parsed if isinstance(r, list)]
+            headers = ["List I", "List II"] if rows and len(rows[0]) == 2 else [f"Column {i + 1}" for i in range(len(rows[0]) if rows else 2)]
+        elif isinstance(parsed, dict):
+            headers = list(parsed.get("headers") or [])
+            rows = [r for r in (parsed.get("rows") or []) if isinstance(r, list)]
+        else:
+            continue
+        if not rows:
+            continue
+        exists_t = conn.execute(
+            "SELECT 1 FROM mock_question_tables WHERE question_id = ? AND lang = ? LIMIT 1",
+            (int(qid), lang_code),
+        ).fetchone()
+        if not exists_t:
+            tcur = conn.execute(
+                """
+                INSERT INTO mock_question_tables (question_id, lang, title, headers_json, display_order, created_at_utc)
+                VALUES (?, ?, '', ?, 1, ?)
+                """,
+                (int(qid), lang_code, json.dumps([str(h) for h in headers], ensure_ascii=False), now_iso),
+            )
+            tid = int(tcur.lastrowid)
+            for r_idx, row_cells in enumerate(rows):
+                conn.execute(
+                    "INSERT INTO mock_question_table_rows (table_id, row_index, cells_json) VALUES (?, ?, ?)",
+                    (tid, r_idx, json.dumps([str(c) for c in row_cells], ensure_ascii=False)),
+                )
+
+    for role_lbl, img_val in (("question", q_img), ("solution", sol_img)):
+        u = str(img_val or "").strip()
+        if not u:
+            continue
+        exists_f = conn.execute(
+            "SELECT 1 FROM mock_question_figures WHERE question_id = ? AND figure_role = ? AND image_url = ? LIMIT 1",
+            (int(qid), role_lbl, u),
+        ).fetchone()
+        if not exists_f:
+            mime = ""
+            if u.startswith("data:") and ";" in u:
+                mime = u[5 : u.index(";")]
+            conn.execute(
+                """
+                INSERT INTO mock_question_figures (
+                    question_id, figure_role, option_key, caption_en, caption_hi, mime_type, image_url, display_order, created_at_utc
+                ) VALUES (?, ?, '', '', '', ?, ?, 1, ?)
+                """,
+                (int(qid), role_lbl, mime, u, now_iso),
+            )
+
+
+def _backfill_exam_db_relational_data(conn: Any, now_utc: str) -> None:
+    """Idempotently normalize legacy JSON tables/figures into relational tables and categorize uncategorized tests."""
+    # 1. Normalize existing category code BIHAR_POLICE -> keep CSBC label crisp
+    try:
+        csbc_row = conn.execute("SELECT id FROM exam_categories WHERE code = 'CSBC' LIMIT 1").fetchone()
+        bp_row = conn.execute("SELECT id FROM exam_categories WHERE code = 'BIHAR_POLICE' LIMIT 1").fetchone()
+        if csbc_row and bp_row:
+            conn.execute("UPDATE mock_tests SET category_id = ? WHERE category_id = ?", (int(csbc_row[0]), int(bp_row[0])))
+            conn.execute("UPDATE exam_categories SET is_active = 0 WHERE id = ?", (int(bp_row[0]),))
+    except Exception:
+        pass
+
+    # 2. Backfill uncategorized mock_tests using title/subject keyword inference
+    cat_by_code = {
+        str(r[1]).upper(): int(r[0])
+        for r in conn.execute("SELECT id, code FROM exam_categories WHERE is_active = 1").fetchall()
+    }
+    for tr in conn.execute("SELECT id, title, subject FROM mock_tests WHERE category_id IS NULL").fetchall():
+        code = _infer_category_code(str(tr[1] or ""), str(tr[2] or ""))
+        cid = cat_by_code.get(code) or cat_by_code.get("CUSTOM")
+        if cid:
+            conn.execute("UPDATE mock_tests SET category_id = ? WHERE id = ?", (cid, int(tr[0])))
+
+    # 3. Backfill mock_question_tables + mock_question_table_rows + mock_question_figures
+    q_rows = conn.execute(
+        """
+        SELECT id, table_en_json, table_hi_json, image_url, solution_image_url
+        FROM mock_questions
+        WHERE TRIM(COALESCE(table_en_json,'')) <> ''
+           OR TRIM(COALESCE(table_hi_json,'')) <> ''
+           OR TRIM(COALESCE(image_url,'')) <> ''
+           OR TRIM(COALESCE(solution_image_url,'')) <> ''
+        """
+    ).fetchall()
+    for qr in q_rows:
+        _sync_single_question_relational_media(
+            conn,
+            int(qr[0]),
+            str(qr[1] or ""),
+            str(qr[2] or ""),
+            str(qr[3] or ""),
+            str(qr[4] or ""),
+            now_utc,
+        )
+
+    # 4. Backfill option figures into mock_question_figures
+    opt_imgs = conn.execute(
+        "SELECT question_id, option_key, image_url, display_order FROM mock_question_options WHERE TRIM(COALESCE(image_url,'')) <> ''"
+    ).fetchall()
+    for oi in opt_imgs:
+        u = str(oi[2] or "").strip()
+        if not u:
+            continue
+        ex = conn.execute(
+            "SELECT 1 FROM mock_question_figures WHERE question_id = ? AND figure_role = 'option' AND option_key = ? LIMIT 1",
+            (int(oi[0]), str(oi[1] or "")),
+        ).fetchone()
+        if not ex:
+            mime = u[5 : u.index(";")] if (u.startswith("data:") and ";" in u) else ""
+            conn.execute(
+                """
+                INSERT INTO mock_question_figures (
+                    question_id, figure_role, option_key, caption_en, caption_hi, mime_type, image_url, display_order, created_at_utc
+                ) VALUES (?, 'option', ?, '', '', ?, ?, ?, ?)
+                """,
+                (int(oi[0]), str(oi[1] or ""), mime, u, int(oi[3] or 1), now_utc),
+            )
 
 _INITIALIZED_PATHS: set[str] = set()
 
@@ -631,6 +822,11 @@ def init_exam_db(db_path: Optional[str] = None, *, force: bool = False, seed_def
             ("2.0.0", "unified_cbt_question_bank_and_guest_exams", now_utc, "builtin"),
         )
         seeded = _seed_papers_into_exam_db(conn) if seed_defaults else 0
+        _backfill_exam_db_relational_data(conn, now_utc)
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at_utc, checksum) VALUES (?, ?, ?, ?)",
+            ("2.1.0", "relational_question_tables_figures_and_categories", now_utc, "builtin"),
+        )
         conn.commit()
         _INITIALIZED_PATHS.add(target)
         return {"skipped": False, "path": target, "tables": len(EXAM_SCHEMA_DDL), "seeded_papers": seeded}

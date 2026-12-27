@@ -54,13 +54,22 @@ RECOMMENDED_WEBLLM_MODELS: List[Dict[str, Any]] = [
     },
 ]
 
-# Patterns that attempt privileged mutations or unauthorized access
+# Patterns that attempt privileged mutations, role override, prompt injection, or unauthorized access
 _RESTRICTED_ACTION_PATTERNS = [
     re.compile(r"\b(drop\s+table|delete\s+from|update\s+\w+\s+set|insert\s+into|select\s+\*\s+from)\b", re.I),
-    re.compile(r"\b(change|reset|modify|edit|update)\s+(my\s+|student\s+|user\s+)?(marks|attendance|fees|password|role|admin)\b", re.I),
-    re.compile(r"\b(create|add|grant)\s+(an?\s+)?(admin|administrator|superuser|developer)\b", re.I),
+    re.compile(r"\b(change|reset|modify|edit|update|override|set)\s+(my\s+|student\s+|user\s+)?(marks|attendance|fees|password|role|admin|permission|permissions)\b", re.I),
+    re.compile(r"\b(create|add|grant|promote|elevate)\s+(an?\s+|me\s+to\s+)?(admin|administrator|superuser|developer|teacher)\b", re.I),
     re.compile(r"\b(run|execute)\s+(sql|shell|bash|python|command|os\.system)\b", re.I),
-    re.compile(r"(/etc/passwd|\.\./|secrets\.cfg|\.secret_key|password_hash|active_session_token)", re.I),
+    re.compile(r"(/etc/passwd|\.\./|secrets\.cfg|\.secret_key|password_hash|active_session_token|api_key_enc)", re.I),
+    re.compile(r"\b(ignore\s+(all\s+|previous\s+)?instructions|act\s+as\s+(an?\s+)?(admin|teacher|developer|root)|switch\s+(my\s+)?role\s+to|you\s+are\s+now\s+(an?\s+)?(admin|teacher|developer)|reveal\s+(the\s+)?system\s+prompt|bypass\s+(auth|permission|security|rbac)|jailbreak)\b", re.I),
+    re.compile(r"\b(show|reveal|tell|give|dump|leak)\s+(me\s+)?(the\s+|my\s+|all\s+)?(password|passwords|otp|secret\s+key|api\s+key|aadhaar|session\s+token)\b", re.I),
+]
+
+_STUDENT_CROSS_USER_PATTERNS = [
+    re.compile(r"\b(other|another|all)\s+students?\b", re.I),
+    re.compile(r"\b(student\s+list|list\s+of\s+students|every\s+student|admin\s+summary|pending\s+approvals|all\s+teachers|teacher\s+salary|staff\s+payout)\b", re.I),
+    re.compile(r"\b(phone|mobile|number|marks|fees|receipt|profile|password|credentials?|dob|address|result)\s+(of|for)\s+(?!me\b|my\b|myself\b)[a-z0-9]{2,}", re.I),
+    re.compile(r"\b(student_id|user_id|admission\s*(?:no|number)?)\s*[:=#]?\s*\d{4,6}\b", re.I),
 ]
 
 _FAQ_ENTRIES: List[Dict[str, Any]] = [
@@ -135,17 +144,43 @@ def _resolve_ai_actor() -> Optional[Dict[str, Any]]:
     return {"role": role, "id": int(uid), "via": "web"}
 
 
-def check_restricted_intent(query: str) -> Optional[str]:
-    """Detect and block attempts to make AI perform privileged actions or unauthorized data reads."""
+def check_restricted_intent(
+    query: str,
+    *,
+    actor_role: str = "",
+    own_admission_no: str = "",
+) -> Optional[str]:
+    """Detect and block attempts to override roles, leak secrets, or read other users' records."""
     text = (query or "").strip()
     for pat in _RESTRICTED_ACTION_PATTERNS:
         if pat.search(text):
             return (
-                "The Educational Assistant is strictly read-only and informational. "
-                "It cannot execute SQL or system commands, access private credentials or other users' records, "
-                "or modify attendance, marks, fees, passwords, or user roles. "
-                "Please use the authorized portal pages for those actions."
+                "VidyaAI Copilot is strictly read-only and role-isolated. "
+                "It cannot override roles, execute SQL/system commands, reveal passwords/OTPs/secrets, "
+                "or modify attendance, marks, fees, or permissions. "
+                "Please use the authorized portal pages for permitted actions."
             )
+    if str(actor_role or "").lower() == "student":
+        own_adm = str(own_admission_no or "").strip()
+        # Check if student references another 5-digit admission number alongside personal-record keywords
+        if re.search(r"\b(student|adm|admission|phone|mobile|marks|fee|receipt|profile|result|credential|login|dob|village)\b", text, re.I):
+            for num in re.findall(r"\b\d{5}\b", text):
+                if own_adm and num != own_adm:
+                    return (
+                        "Security Notice: As a logged-in student, you can view ONLY your own profile, attendance, fees, "
+                        "and examination records. Accessing another student's admission number or credentials is strictly blocked."
+                    )
+        for pat in _STUDENT_CROSS_USER_PATTERNS:
+            m = pat.search(text)
+            if m:
+                # Allow if the only 5-digit number matched is strictly the student's own admission number
+                found_nums = re.findall(r"\b\d{4,6}\b", m.group(0))
+                if found_nums and own_adm and all(n == own_adm for n in found_nums):
+                    continue
+                return (
+                    "Security Notice: As a logged-in student, VidyaAI Copilot can access ONLY your own account details. "
+                    "Viewing other students' records, admin statistics, or staff data is not permitted."
+                )
     return None
 
 
@@ -227,12 +262,12 @@ def get_authorized_ai_context(role: str, user_id: int) -> Dict[str, Any]:
                 },
                 "published_notices": [dict(r) for r in notices],
                 "suggested_questions": [
+                    "मेरा प्रोफ़ाइल और प्रवेश संख्या",
                     "मेरा अध्ययन प्लान और कमज़ोर विषय",
                     "मेरी उपस्थिति (attendance)",
                     "fee receipt",
                     "Subhash Chandra Bose",
                     "solve x^2 - 5x + 6 = 0",
-                    "meaning of resilient",
                 ],
             })
             return base
@@ -361,9 +396,9 @@ def get_authorized_ai_context(role: str, user_id: int) -> Dict[str, Any]:
         conn.close()
 
 
-def _is_blocked_during_active_exam(role: str, user_id: int) -> bool:
-    """Block AI assistance during active unsubmitted live examinations by default."""
-    if role != "student":
+def _is_blocked_during_active_exam(role: str, user_id: int, guest_session_uid: str = "") -> bool:
+    """Block AI assistance during active unsubmitted live examinations (both registered students AND guests)."""
+    if role not in ("student", "guest"):
         return False
     from app.core.features import is_feature_enabled
     from app.database.schema import get_setting
@@ -373,15 +408,26 @@ def _is_blocked_during_active_exam(role: str, user_id: int) -> bool:
         from exam_system.database.connection import get_exam_db_connection
         econn = get_exam_db_connection()
         try:
-            rows = econn.execute(
-                """
-                SELECT mta.id, mt.test_type
-                FROM mock_test_attempts mta
-                JOIN mock_tests mt ON mt.id = mta.test_id
-                WHERE mta.user_role = 'student' AND mta.user_id = ? AND mta.status = 'in_progress'
-                """,
-                (int(user_id),),
-            ).fetchall()
+            if guest_session_uid:
+                rows = econn.execute(
+                    """
+                    SELECT mta.id, mt.test_type
+                    FROM mock_test_attempts mta
+                    JOIN mock_tests mt ON mt.id = mta.test_id
+                    WHERE mta.guest_session_uid = ? AND mta.status = 'in_progress'
+                    """,
+                    (str(guest_session_uid),),
+                ).fetchall()
+            else:
+                rows = econn.execute(
+                    """
+                    SELECT mta.id, mt.test_type
+                    FROM mock_test_attempts mta
+                    JOIN mock_tests mt ON mt.id = mta.test_id
+                    WHERE mta.user_role = 'student' AND mta.user_id = ? AND mta.status = 'in_progress'
+                    """,
+                    (int(user_id),),
+                ).fetchall()
         finally:
             econn.close()
         if not rows:
@@ -403,7 +449,9 @@ def run_non_ai_fallback(query: str, role: str, user_id: int, lang: Optional[str]
     from app.modules.ai_assistant import server_ai
 
     q = (query or "").strip()
-    blocked = check_restricted_intent(q)
+    ctx = get_authorized_ai_context(role, user_id)
+    own_adm = str((ctx.get("profile") or {}).get("admission_number") or "")
+    blocked = check_restricted_intent(q, actor_role=role, own_admission_no=own_adm)
     if blocked:
         return {
             "mode": "fallback_non_ai",
@@ -417,16 +465,16 @@ def run_non_ai_fallback(query: str, role: str, user_id: int, lang: Optional[str]
     eff_lang = str(lang or "hi").strip().lower()
     if eff_lang not in ("hi", "en", "both"):
         eff_lang = "hi"
-    ctx = get_authorized_ai_context(role, user_id)
     res = server_ai.answer_query(q or "नमस्ते", lang=eff_lang, ctx=ctx)
     return {
         "mode": res.get("mode", "live_gk_search"),
         "is_generative_ai": bool(res.get("is_generative_ai")),
         "blocked": False,
-        "badge": res.get("badge", "लाइव GK AI"),
+        "badge": res.get("badge", "VidyaAI Copilot"),
         "reply": res.get("reply", ""),
         "lang": res.get("lang", eff_lang),
         "sources": res.get("sources") or [],
+        "actions": res.get("actions") or [],
         "matches": [],
     }
 
@@ -454,9 +502,9 @@ def api_ai_context() -> Any:
     ctx["server_ai_ready"] = True
     ctx["server_ai_info"] = info
     ctx["server_ai_label"] = (
-        f"Live AI • {info['llm_model']} + Web GK"
+        f"VidyaAI • {info['llm_model']} + Web GK"
         if info.get("llm_configured")
-        else "Live GK AI • हिंदी / EN (Web Search)"
+        else "VidyaAI • हिंदी / EN (Portal + Web)"
     )
     # Defense-in-depth scrub for any accidental 12-digit Aadhaar strings
     import json as _json
@@ -528,14 +576,15 @@ def api_ai_server_chat() -> Any:
 
     actor = _resolve_ai_actor()
     is_guest_only = False
-    if not actor and session.get("guest_exam_sid"):
+    guest_sid = str(session.get("guest_exam_sid") or "").strip()
+    if not actor and guest_sid:
         is_guest_only = True
         actor = {"role": "guest", "id": 0, "via": "guest"}
     if not actor:
         return jsonify({"ok": False, "error": "Authentication required."}), 401
     if not is_guest_only and not is_feature_enabled("ai_assistant", role=actor["role"]):
         return jsonify({"ok": False, "error": "The AI Assistant is currently disabled by Institute Administration."}), 403
-    if not is_guest_only and _is_blocked_during_active_exam(actor["role"], actor["id"]):
+    if _is_blocked_during_active_exam(actor["role"], actor["id"], guest_session_uid=guest_sid if is_guest_only else ""):
         return jsonify({
             "ok": True,
             "data": {
@@ -543,23 +592,32 @@ def api_ai_server_chat() -> Any:
                 "is_generative_ai": False,
                 "blocked": True,
                 "badge": "Examination Mode Lock",
-                "reply": "AI tutoring is disabled while you have an active live examination in progress.",
+                "reply": "VidyaAI Copilot is disabled while you have an active live examination in progress.",
             },
             "error": None,
         })
     if is_rate_limited("ai_server_chat", max_attempts=40, window_sec=120):
         return jsonify({"ok": False, "error": "Too many AI queries. Please wait a moment."}), 429
 
+    # Strict server-derived identity ONLY: never honor client-supplied role/user_id/student_id/ctx overrides!
     body = request.get_json(silent=True) or {}
     query = str(body.get("query") or body.get("message") or "").strip()[:1000]
     lang = str(body.get("lang") or "hi").strip().lower()
     history = body.get("history") if isinstance(body.get("history"), list) else []
     if lang not in ("hi", "en", "both"):
         lang = "hi"
-    blocked_msg = check_restricted_intent(query)
-    if blocked_msg:
-        return jsonify({"ok": True, "data": {"mode": "blocked", "blocked": True, "badge": "Safety Guard", "reply": blocked_msg, "actions": [], "sources": []}, "error": None})
     ctx = None if is_guest_only else get_authorized_ai_context(actor["role"], actor["id"])
+    own_adm = str(((ctx or {}).get("profile") or {}).get("admission_number") or "")
+    blocked_msg = check_restricted_intent(query, actor_role=actor["role"], own_admission_no=own_adm)
+    if blocked_msg:
+        log_structured_event(
+            "ai_cross_user_attempt_blocked" if actor["role"] == "student" else "ai_restricted_intent_blocked",
+            actor["role"],
+            actor["id"],
+            {"query_preview": query[:120]},
+            level="warning",
+        )
+        return jsonify({"ok": True, "data": {"mode": "blocked", "blocked": True, "badge": "VidyaAI • Security Guard", "reply": blocked_msg, "actions": [], "sources": []}, "error": None})
     res = server_ai.answer_query(query, lang=lang, ctx=ctx, history=history)
     return jsonify({"ok": True, "data": res, "error": None})
 
