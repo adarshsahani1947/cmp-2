@@ -573,14 +573,89 @@
     });
   }
 
-  /* ---- 4. Light / Dark Theme Manager ---- */
+  /* ---- 4. Light / Dark & Color Theme Manager ---- */
   var THEME_KEY = 'cmp_theme_mode';
   function getStoredTheme() {
     try { return localStorage.getItem(THEME_KEY) || ''; } catch (e) { return ''; }
   }
+  function _hexToRgbArr(hex) {
+    var h = String(hex || '#5e35f2').trim().replace(/^#/, '');
+    if (!/^[0-9a-fA-F]{6}$/.test(h)) h = '5e35f2';
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  function _shadeHex(hex, factor) {
+    var rgb = _hexToRgbArr(hex);
+    var out = rgb.map(function (c) {
+      var v = factor >= 1.0 ? Math.round(c + (255 - c) * Math.min(1, factor - 1)) : Math.round(c * Math.max(0, factor));
+      return Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0');
+    });
+    return '#' + out.join('');
+  }
+  function _isValidHex(h) {
+    return /^#[0-9a-fA-F]{6}$/.test(String(h || '').trim());
+  }
+  function applyPalettePreview(opts) {
+    opts = opts || {};
+    var html = document.documentElement;
+    if (opts.preset) html.setAttribute('data-as-preset', opts.preset);
+    if (opts.font) html.setAttribute('data-as-font', opts.font);
+    if (opts.spacing) html.setAttribute('data-as-spacing', opts.spacing);
+    if (opts.mode === 'dark' || opts.mode === 'light' || opts.mode === 'original') {
+      applyTheme(opts.mode === 'original' ? 'light' : opts.mode, false);
+    }
+    var primary = _isValidHex(opts.primary) ? opts.primary : '#5e35f2';
+    var secondary = _isValidHex(opts.secondary) ? opts.secondary : '#3ed598';
+    var accent = _isValidHex(opts.accent) ? opts.accent : '#ff5c8d';
+    var sidebar = _isValidHex(opts.sidebar) ? opts.sidebar : primary;
+    var bg = _isValidHex(opts.bg) ? opts.bg : '#f4f6fc';
+    var radius = opts.radius ? (String(opts.radius).replace(/[^0-9]/g, '') + 'px') : '';
+
+    var prgb = _hexToRgbArr(primary).join(', ');
+    var pHover = _shadeHex(primary, 0.84);
+    var sbTo = _shadeHex(sidebar, 1.12);
+    var sbAct = _shadeHex(sidebar, 0.74);
+
+    var dPri = _shadeHex(primary, 1.28);
+    var dRgb = _hexToRgbArr(dPri).join(', ');
+    var dHov = _shadeHex(primary, 1.42);
+    var dSbFrom = _shadeHex(sidebar, 0.56);
+    var dSbTo = _shadeHex(sidebar, 0.36);
+
+    var styleEl = document.getElementById('cmpDynamicThemeStyle');
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'cmpDynamicThemeStyle';
+      document.head.appendChild(styleEl);
+    }
+    styleEl.textContent =
+      ':root {' +
+      '--primary:' + primary + ';--primary-hover:' + pHover + ';--primary-rgb:' + prgb + ';' +
+      '--primary-soft:rgba(' + prgb + ',0.10);' +
+      '--sidebar-from:' + sidebar + ';--sidebar-to:' + sbTo + ';--sidebar-active:' + sbAct + ';' +
+      '--bg-canvas:' + bg + ';--mint:' + secondary + ';--pink:' + accent + ';' +
+      (radius ? ('--radius-lg:' + radius + ';') : '') +
+      '--border-subtle:rgba(' + prgb + ',0.11);--border-strong:rgba(' + prgb + ',0.24);' +
+      '--shadow-focus:0 0 0 3px rgba(' + prgb + ',0.22);' +
+      '--as-primary:' + primary + ';--as-primary-dark:' + pHover + ';--as-bg:' + bg + ';' +
+      '--as-navy-top:' + sidebar + ';--as-navy-bot:' + sbTo + ';' +
+      '}' +
+      'html[data-theme="dark"],html[data-as-theme="dark"]{' +
+      '--primary:' + dPri + ';--primary-hover:' + dHov + ';--primary-rgb:' + dRgb + ';' +
+      '--primary-soft:rgba(' + dRgb + ',0.18);' +
+      '--sidebar-from:' + dSbFrom + ';--sidebar-to:' + dSbTo + ';--sidebar-active:' + primary + ';' +
+      '--bg-canvas:#0f1222;--border-subtle:rgba(180,188,216,0.14);--border-strong:rgba(180,188,216,0.28);' +
+      '--shadow-focus:0 0 0 3px rgba(' + dRgb + ',0.32);' +
+      '--as-primary:' + dPri + ';--as-primary-dark:' + dHov + ';--as-bg:#0f1222;' +
+      '--as-navy-top:' + dSbFrom + ';--as-navy-bot:' + dSbTo + ';' +
+      '}';
+    var metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', primary);
+  }
+
   function applyTheme(mode, persistServer) {
     var html = document.documentElement;
     var resolved = mode;
+    if (mode === 'original') resolved = 'light';
     if (mode === 'auto' || !mode) {
       resolved = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
     }
@@ -592,8 +667,10 @@
       toggleBtn.setAttribute('title', resolved === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode');
       toggleBtn.setAttribute('aria-pressed', resolved === 'dark' ? 'true' : 'false');
     }
-    try { localStorage.setItem(THEME_KEY, resolved); } catch (e) {}
-    if (persistServer && document.body && document.body.dataset.isLoggedIn === '1') {
+    if (html.getAttribute('data-allow-user-theme') !== '0') {
+      try { localStorage.setItem(THEME_KEY, resolved); } catch (e) {}
+    }
+    if (persistServer && document.body && document.body.dataset.isLoggedIn === '1' && html.getAttribute('data-allow-user-theme') === '1') {
       fetch('/api/appearance/preference', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -610,15 +687,226 @@
   function initTheme() {
     var html = document.documentElement;
     var serverMode = (html.getAttribute('data-as-theme') || '').toLowerCase();
+    var allowUser = html.getAttribute('data-allow-user-theme') !== '0';
+    var isLoggedIn = document.body && document.body.dataset.isLoggedIn === '1';
     var stored = getStoredTheme();
-    if (stored === 'dark' || stored === 'light') {
+    if (!allowUser || isLoggedIn) {
+      // Server-side effective appearance already merges institute defaults + user DB preference
+      applyTheme(serverMode === 'dark' ? 'dark' : 'light', false);
+    } else if (stored === 'dark' || stored === 'light') {
       applyTheme(stored, false);
     } else if (serverMode === 'dark' || serverMode === 'light') {
       applyTheme(serverMode, false);
-    } else if (serverMode === 'auto' || serverMode === 'system') {
-      applyTheme('auto', false);
     } else {
       applyTheme('light', false);
+    }
+  }
+
+  function initUserThemePicker() {
+    var modal = document.getElementById('cmpUserThemeModal');
+    if (!modal || modal.dataset.utBound === '1') return;
+    modal.dataset.utBound = '1';
+
+    var modeBtns = Array.from(modal.querySelectorAll('[data-ut-mode]'));
+    var presetBtns = Array.from(modal.querySelectorAll('[data-ut-preset]'));
+    var customPri = document.getElementById('cmpUtCustomPrimary');
+    var customSb = document.getElementById('cmpUtCustomSidebar');
+    var spacingSel = document.getElementById('cmpUtSpacing');
+    var saveBtn = document.getElementById('cmpUtSaveBtn');
+    var resetBtn = document.getElementById('cmpUtResetBtn');
+
+    var draft = {
+      theme_mode: 'inherit',
+      theme_preset: 'inherit',
+      custom_primary: '',
+      custom_sidebar: '',
+      spacing_mode: 'inherit',
+      _secondary: '#3ed598',
+      _accent: '#ff5c8d',
+      _bg: '#f4f6fc'
+    };
+
+    function syncUI() {
+      modeBtns.forEach(function (b) {
+        var active = b.getAttribute('data-ut-mode') === draft.theme_mode;
+        b.classList.toggle('cmp-btn-primary', active);
+        b.classList.toggle('cmp-btn-secondary', !active);
+      });
+      presetBtns.forEach(function (b) {
+        b.classList.toggle('is-selected', b.getAttribute('data-ut-preset') === draft.theme_preset);
+      });
+      if (spacingSel) spacingSel.value = draft.spacing_mode || 'inherit';
+    }
+
+    function previewDraft() {
+      applyPalettePreview({
+        mode: draft.theme_mode === 'inherit' ? undefined : draft.theme_mode,
+        preset: draft.theme_preset === 'inherit' ? undefined : draft.theme_preset,
+        primary: (customPri && customPri.value) || draft.custom_primary,
+        sidebar: (customSb && customSb.value) || draft.custom_sidebar || (customPri && customPri.value),
+        secondary: draft._secondary,
+        accent: draft._accent,
+        bg: draft._bg,
+        spacing: draft.spacing_mode === 'inherit' ? undefined : draft.spacing_mode
+      });
+    }
+
+    function loadCurrentPreference() {
+      fetch('/api/appearance/preference', { credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (!data || !data.ok) return;
+          var pref = data.preference || {};
+          var eff = data.effective || {};
+          draft.theme_mode = pref.theme_mode || 'inherit';
+          draft.theme_preset = pref.theme_preset || 'inherit';
+          draft.custom_primary = pref.custom_primary || '';
+          draft.custom_sidebar = pref.custom_sidebar || '';
+          draft.spacing_mode = pref.spacing_mode || 'inherit';
+          draft._secondary = eff.theme_secondary || '#3ed598';
+          draft._accent = eff.theme_accent || '#ff5c8d';
+          draft._bg = eff.theme_bg || '#f4f6fc';
+          if (customPri && _isValidHex(eff.theme_primary)) customPri.value = eff.theme_primary;
+          if (customSb && _isValidHex(eff.theme_sidebar)) customSb.value = eff.theme_sidebar;
+          syncUI();
+        })
+        .catch(function () {});
+    }
+
+    document.addEventListener('click', function (ev) {
+      var opener = ev.target.closest('[data-open-modal="cmpUserThemeModal"]');
+      if (opener) loadCurrentPreference();
+    });
+
+    modeBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        draft.theme_mode = btn.getAttribute('data-ut-mode') || 'inherit';
+        syncUI();
+        if (draft.theme_mode === 'light' || draft.theme_mode === 'dark') {
+          applyTheme(draft.theme_mode, false);
+        }
+      });
+    });
+
+    presetBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        draft.theme_preset = btn.getAttribute('data-ut-preset') || 'indigo';
+        draft.custom_primary = '';
+        draft.custom_sidebar = '';
+        draft._secondary = btn.getAttribute('data-ut-secondary') || '#3ed598';
+        draft._accent = btn.getAttribute('data-ut-accent') || '#ff5c8d';
+        draft._bg = btn.getAttribute('data-ut-bg') || '#f4f6fc';
+        if (customPri) customPri.value = btn.getAttribute('data-ut-primary') || '#5e35f2';
+        if (customSb) customSb.value = btn.getAttribute('data-ut-sidebar') || '#5e35f2';
+        syncUI();
+        previewDraft();
+      });
+    });
+
+    if (customPri) {
+      customPri.addEventListener('input', function () {
+        draft.custom_primary = customPri.value;
+        if (!draft.custom_sidebar && customSb) {
+          customSb.value = customPri.value;
+          draft.custom_sidebar = customPri.value;
+        }
+        previewDraft();
+      });
+    }
+    if (customSb) {
+      customSb.addEventListener('input', function () {
+        draft.custom_sidebar = customSb.value;
+        previewDraft();
+      });
+    }
+    if (spacingSel) {
+      spacingSel.addEventListener('change', function () {
+        draft.spacing_mode = spacingSel.value;
+        previewDraft();
+      });
+    }
+
+    if (saveBtn) {
+      saveBtn.addEventListener('click', function () {
+        saveBtn.disabled = true;
+        fetch('/api/appearance/preference', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            theme_mode: draft.theme_mode,
+            theme_preset: draft.theme_preset,
+            custom_primary: draft.custom_primary,
+            custom_sidebar: draft.custom_sidebar,
+            spacing_mode: draft.spacing_mode
+          })
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (!data || !data.ok) {
+              toast((data && data.error) || 'Could not save theme preference.', 'danger');
+              return;
+            }
+            var eff = data.effective || {};
+            applyPalettePreview({
+              mode: eff.theme_mode,
+              preset: eff.theme_preset,
+              primary: eff.theme_primary,
+              secondary: eff.theme_secondary,
+              accent: eff.theme_accent,
+              sidebar: eff.theme_sidebar,
+              bg: eff.theme_bg,
+              radius: eff.theme_radius,
+              spacing: eff.theme_spacing
+            });
+            toast('Personal color theme saved!', 'success');
+            closeModal('cmpUserThemeModal');
+          })
+          .catch(function () { toast('Network error while saving theme.', 'danger'); })
+          .finally(function () { saveBtn.disabled = false; });
+      });
+    }
+
+    if (resetBtn) {
+      resetBtn.addEventListener('click', function () {
+        resetBtn.disabled = true;
+        fetch('/api/appearance/preference', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reset: true })
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (!data || !data.ok) {
+              toast((data && data.error) || 'Could not reset theme.', 'danger');
+              return;
+            }
+            try { localStorage.removeItem(THEME_KEY); } catch (e) {}
+            var eff = data.effective || {};
+            draft.theme_mode = 'inherit';
+            draft.theme_preset = 'inherit';
+            draft.custom_primary = '';
+            draft.custom_sidebar = '';
+            draft.spacing_mode = 'inherit';
+            if (customPri && _isValidHex(eff.theme_primary)) customPri.value = eff.theme_primary;
+            if (customSb && _isValidHex(eff.theme_sidebar)) customSb.value = eff.theme_sidebar;
+            syncUI();
+            applyPalettePreview({
+              mode: eff.theme_mode,
+              preset: eff.theme_preset,
+              primary: eff.theme_primary,
+              secondary: eff.theme_secondary,
+              accent: eff.theme_accent,
+              sidebar: eff.theme_sidebar,
+              bg: eff.theme_bg,
+              radius: eff.theme_radius,
+              spacing: eff.theme_spacing
+            });
+            toast('Restored institute default theme.', 'success');
+            closeModal('cmpUserThemeModal');
+          })
+          .catch(function () { toast('Network error while resetting theme.', 'danger'); })
+          .finally(function () { resetBtn.disabled = false; });
+      });
     }
   }
 
@@ -863,6 +1151,7 @@
       if (ct === 'high') document.documentElement.setAttribute('data-a11y-contrast', 'high');
     } catch (e) {}
     initDelegation();
+    initUserThemePicker();
     initSubjectPickers();
     initLockoutCountdowns();
     initSubmitLocks();
@@ -1004,6 +1293,7 @@
     confirm: confirmDialog,
     toggleTheme: toggleTheme,
     applyTheme: applyTheme,
+    applyPalettePreview: applyPalettePreview,
     setTextScale: setTextScale,
     toggleContrast: toggleContrast,
     togglePassword: togglePassword

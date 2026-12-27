@@ -27,6 +27,7 @@ from app.modules.administration.appearance import (
     ALLOWED_THEME_MODES,
     get_effective_appearance,
     get_institute_appearance,
+    get_user_appearance_raw,
     save_institute_appearance,
     save_user_appearance,
 )
@@ -104,14 +105,26 @@ def admin_appearance() -> Any:
     )
 
 
-@platform_ext_bp.route("/api/appearance/preference", methods=["POST"])
+@platform_ext_bp.route("/api/appearance/preference", methods=["GET", "POST"])
 def api_user_appearance_preference() -> Any:
     role, uid = _current_user()
     if not role or not uid:
         return jsonify({"ok": False, "error": "Authentication required."}), 401
 
     inst = get_institute_appearance()
-    if inst.get("theme_allow_user_override") != "1":
+    allow_override = inst.get("theme_allow_user_override") == "1"
+
+    if request.method == "GET":
+        return jsonify({
+            "ok": True,
+            "allow_override": allow_override,
+            "presets": ALLOWED_PRESETS,
+            "institute": inst,
+            "preference": get_user_appearance_raw(role, uid),
+            "effective": get_effective_appearance(role, uid),
+        })
+
+    if not allow_override:
         return jsonify({"ok": False, "error": "User-level theme overrides are disabled by Admin."}), 403
 
     payload = request.get_json(silent=True) or request.form.to_dict() or {}

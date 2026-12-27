@@ -11,23 +11,27 @@
       </div>
       <h1 class="as-page-title">Appearance &amp; Theme Settings</h1>
       <p style="margin:4px 0 0;color:var(--as-muted);font-size:0.9rem;">
-        Configure the institute-wide theme using safe, accessible allowlisted presets. Arbitrary CSS or JavaScript is strictly rejected.
+        Apply an institute-wide color theme with instant live preview, and choose whether students, faculty, and staff can personalize their own color theme.
       </p>
     </div>
     <a class="as-btn as-btn-outline" href="{{ url_for('admin.admin_dashboard') }}">Back to Dashboard</a>
   </div>
 
-  <form method="POST" action="{{ url_for('platform_ext.admin_appearance') }}" class="as-card" style="padding:20px;">
+  <form method="POST" action="{{ url_for('platform_ext.admin_appearance') }}" id="adminAppearanceForm" class="as-card" style="padding:22px;">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    <input type="hidden" name="theme_allow_user_override_present" value="1" />
 
-    <h2 style="margin:0 0 12px;font-size:1.05rem;">1. Theme Mode &amp; Preset</h2>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:18px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+      <h2 style="margin:0;font-size:1.05rem;">1. Theme Mode &amp; Preset</h2>
+      <span class="cmp-badge cmp-badge-primary" id="admThemePreviewBadge">Live Preview Active</span>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-bottom:20px;">
       <div class="as-field">
-        <label for="themeMode">Theme Mode</label>
+        <label for="themeMode">Default Theme Mode</label>
         <select id="themeMode" name="theme_mode">
           {% for m in allowed_modes %}
           <option value="{{ m }}" {% if appearance.theme_mode == m %}selected{% endif %}>
-            {% if m == 'original' %}Original Sky-Blue Theme{% elif m == 'light' %}Clean Light{% else %}High-Contrast Dark{% endif %}
+            {% if m == 'original' %}Original Brand Light{% elif m == 'light' %}Clean Light{% else %}High-Contrast Dark{% endif %}
           </option>
           {% endfor %}
         </select>
@@ -61,41 +65,48 @@
       </div>
     </div>
 
-    <h2 style="margin:0 0 12px;font-size:1.05rem;">2. Quick Preset Swatches</h2>
-    <div class="as-appearance-swatches" style="margin-bottom:18px;">
+    <h2 style="margin:0 0 10px;font-size:1.05rem;">2. Quick Preset Swatches (Click to Preview)</h2>
+    <div class="as-appearance-swatches" id="admPresetSwatches" style="margin-bottom:20px;">
       {% for key, info in allowed_presets.items() %}
-      <button type="button" class="as-swatch-card" onclick="document.getElementById('themePreset').value='{{ key }}';document.getElementById('cPrimary').value='{{ info.primary }}';document.getElementById('cSecondary').value='{{ info.secondary }}';document.getElementById('cAccent').value='{{ info.accent }}';document.getElementById('cSidebar').value='{{ info.sidebar }}';document.getElementById('cBg').value='{{ info.bg }}';">
+      <button type="button"
+              class="as-swatch-card {{ 'is-selected' if appearance.theme_preset == key else '' }}"
+              data-adm-swatch="{{ key }}"
+              data-primary="{{ info.primary }}"
+              data-secondary="{{ info.secondary }}"
+              data-accent="{{ info.accent }}"
+              data-sidebar="{{ info.sidebar }}"
+              data-bg="{{ info.bg }}">
         <span class="as-swatch-dot" style="background:{{ info.primary }};"></span>
         <span>{{ info.label }}</span>
       </button>
       {% endfor %}
     </div>
 
-    <h2 style="margin:0 0 12px;font-size:1.05rem;">3. Custom Hex Palette (Validated Allowlist)</h2>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:18px;">
+    <h2 style="margin:0 0 10px;font-size:1.05rem;">3. Custom Hex Palette (Validated Allowlist)</h2>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:20px;">
       <div class="as-field">
         <label for="cPrimary">Primary Color</label>
-        <input id="cPrimary" type="color" name="theme_primary" value="{{ appearance.theme_primary }}" style="height:42px;width:100%;" />
+        <input id="cPrimary" type="color" name="theme_primary" value="{{ appearance.theme_primary }}" style="height:42px;width:100%;cursor:pointer;" />
       </div>
       <div class="as-field">
-        <label for="cSecondary">Secondary Color</label>
-        <input id="cSecondary" type="color" name="theme_secondary" value="{{ appearance.theme_secondary }}" style="height:42px;width:100%;" />
+        <label for="cSecondary">Secondary / Mint</label>
+        <input id="cSecondary" type="color" name="theme_secondary" value="{{ appearance.theme_secondary }}" style="height:42px;width:100%;cursor:pointer;" />
       </div>
       <div class="as-field">
-        <label for="cAccent">Accent Color</label>
-        <input id="cAccent" type="color" name="theme_accent" value="{{ appearance.theme_accent }}" style="height:42px;width:100%;" />
+        <label for="cAccent">Accent / Highlight</label>
+        <input id="cAccent" type="color" name="theme_accent" value="{{ appearance.theme_accent }}" style="height:42px;width:100%;cursor:pointer;" />
       </div>
       <div class="as-field">
         <label for="cSidebar">Sidebar Color</label>
-        <input id="cSidebar" type="color" name="theme_sidebar" value="{{ appearance.theme_sidebar }}" style="height:42px;width:100%;" />
+        <input id="cSidebar" type="color" name="theme_sidebar" value="{{ appearance.theme_sidebar }}" style="height:42px;width:100%;cursor:pointer;" />
       </div>
       <div class="as-field">
-        <label for="cBg">Background Color</label>
-        <input id="cBg" type="color" name="theme_bg" value="{{ appearance.theme_bg }}" style="height:42px;width:100%;" />
+        <label for="cBg">Canvas Background</label>
+        <input id="cBg" type="color" name="theme_bg" value="{{ appearance.theme_bg }}" style="height:42px;width:100%;cursor:pointer;" />
       </div>
     </div>
 
-    <h2 style="margin:0 0 12px;font-size:1.05rem;">4. Layout &amp; User Overrides</h2>
+    <h2 style="margin:0 0 10px;font-size:1.05rem;">4. Layout &amp; User Personalization</h2>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:20px;">
       <div class="as-field">
         <label for="themeSpacing">Spacing Density</label>
@@ -113,15 +124,98 @@
           {% endfor %}
         </select>
       </div>
-      <div class="as-field" style="flex-direction:row;align-items:center;gap:10px;padding-top:24px;">
-        <input id="allowOverride" type="checkbox" name="theme_allow_user_override" value="1" {% if appearance.theme_allow_user_override == '1' %}checked{% endif %} />
-        <label for="allowOverride" style="margin:0;cursor:pointer;white-space:nowrap;">Allow users to pick personal theme</label>
+      <div class="as-field" style="flex-direction:row;align-items:flex-start;gap:10px;padding-top:22px;">
+        <input id="allowOverride" type="checkbox" name="theme_allow_user_override" value="1" {% if appearance.theme_allow_user_override == '1' %}checked{% endif %} style="margin-top:3px;width:17px;height:17px;" />
+        <label for="allowOverride" style="margin:0;cursor:pointer;line-height:1.35;">
+          <strong>Allow users to set their own color theme</strong>
+          <span style="display:block;font-size:0.78rem;color:var(--text-secondary);font-weight:500;">Shows the 🎨 Personal Theme Picker in the top bar for Students, Teachers, Admins &amp; Developers.</span>
+        </label>
       </div>
     </div>
 
-    <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end;">
-      <button type="submit" class="as-btn as-btn-primary">Save Appearance Settings</button>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;padding-top:14px;border-top:1px solid var(--border-subtle);">
+      <button type="button" class="as-btn as-btn-outline" id="admResetIndigoBtn">↺ Reset to Default (Electric Indigo)</button>
+      <button type="submit" class="as-btn as-btn-primary">✓ Save Appearance Settings</button>
     </div>
   </form>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script nonce="{{ csp_nonce }}">
+(function () {
+  var selMode = document.getElementById('themeMode');
+  var selPreset = document.getElementById('themePreset');
+  var selFont = document.getElementById('themeFont');
+  var selRadius = document.getElementById('themeRadius');
+  var selSpacing = document.getElementById('themeSpacing');
+  var cPrimary = document.getElementById('cPrimary');
+  var cSecondary = document.getElementById('cSecondary');
+  var cAccent = document.getElementById('cAccent');
+  var cSidebar = document.getElementById('cSidebar');
+  var cBg = document.getElementById('cBg');
+  var swatches = Array.from(document.querySelectorAll('[data-adm-swatch]'));
+
+  function syncSelectedSwatch(key) {
+    swatches.forEach(function (b) {
+      b.classList.toggle('is-selected', b.getAttribute('data-adm-swatch') === key);
+    });
+  }
+
+  function pushLivePreview() {
+    if (!window.CMPUI || !window.CMPUI.applyPalettePreview) return;
+    window.CMPUI.applyPalettePreview({
+      mode: selMode ? selMode.value : 'light',
+      preset: selPreset ? selPreset.value : 'indigo',
+      primary: cPrimary ? cPrimary.value : '#5e35f2',
+      secondary: cSecondary ? cSecondary.value : '#3ed598',
+      accent: cAccent ? cAccent.value : '#ff5c8d',
+      sidebar: cSidebar ? cSidebar.value : '#5e35f2',
+      bg: cBg ? cBg.value : '#f4f6fc',
+      radius: selRadius ? selRadius.value : '16',
+      font: selFont ? selFont.value : 'system',
+      spacing: selSpacing ? selSpacing.value : 'comfortable'
+    });
+  }
+
+  swatches.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var key = btn.getAttribute('data-adm-swatch');
+      if (selPreset) selPreset.value = key;
+      if (cPrimary) cPrimary.value = btn.getAttribute('data-primary');
+      if (cSecondary) cSecondary.value = btn.getAttribute('data-secondary');
+      if (cAccent) cAccent.value = btn.getAttribute('data-accent');
+      if (cSidebar) cSidebar.value = btn.getAttribute('data-sidebar');
+      if (cBg) cBg.value = btn.getAttribute('data-bg');
+      syncSelectedSwatch(key);
+      pushLivePreview();
+    });
+  });
+
+  if (selPreset) {
+    selPreset.addEventListener('change', function () {
+      var match = swatches.find(function (b) { return b.getAttribute('data-adm-swatch') === selPreset.value; });
+      if (match) match.click();
+    });
+  }
+
+  [selMode, selFont, selRadius, selSpacing, cPrimary, cSecondary, cAccent, cSidebar, cBg].forEach(function (el) {
+    if (!el) return;
+    el.addEventListener('input', pushLivePreview);
+    el.addEventListener('change', pushLivePreview);
+  });
+
+  var resetBtn = document.getElementById('admResetIndigoBtn');
+  if (resetBtn) {
+    resetBtn.addEventListener('click', function () {
+      if (selMode) selMode.value = 'light';
+      if (selFont) selFont.value = 'system';
+      if (selRadius) selRadius.value = '16';
+      if (selSpacing) selSpacing.value = 'comfortable';
+      var indigoBtn = swatches.find(function (b) { return b.getAttribute('data-adm-swatch') === 'indigo'; });
+      if (indigoBtn) indigoBtn.click();
+    });
+  }
+})();
+</script>
 {% endblock %}

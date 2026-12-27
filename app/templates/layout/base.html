@@ -6,6 +6,7 @@
   data-as-font="{{ as_appearance.theme_font if as_appearance is defined else 'system' }}"
   data-as-spacing="{{ as_appearance.theme_spacing if as_appearance is defined else 'comfortable' }}"
   data-as-sidebar="{{ as_appearance.theme_sidebar_state if as_appearance is defined else 'expanded' }}"
+  data-allow-user-theme="{{ '1' if (as_appearance is defined and as_appearance.theme_allow_user_override == '1') else '0' }}"
 >
 <head>
   <meta charset="UTF-8" />
@@ -14,18 +15,55 @@
   <title>{% block title %}{{ cfg.INSTITUTE_FULL_NAME }}{% endblock %}</title>
   <link rel="icon" href="{{ url_for('static', filename=cfg.FAVICON_PATH) }}" />
   <link rel="manifest" href="{{ url_for('public.pwa_manifest') }}" />
-  <meta name="theme-color" content="#5e35f2" />
+  <meta name="theme-color" content="{{ as_appearance.theme_primary if (as_appearance is defined and as_appearance.theme_primary) else '#5e35f2' }}" />
   <link rel="stylesheet" href="{{ static_v('css/core/tokens.css') }}" />
   <link rel="stylesheet" href="{{ static_v('css/core/base.css') }}" />
   <link rel="stylesheet" href="{{ static_v('css/core/layout.css') }}" />
   <link rel="stylesheet" href="{{ static_v('css/components/ui.css') }}" />
   <link rel="stylesheet" href="{{ static_v('css/pages/auth.css') }}" />
   <link rel="stylesheet" href="{{ static_v('css/pages/cbt.css') }}" />
-  {% if as_appearance is defined and (as_appearance.custom_primary or as_appearance.custom_radius) %}
-  <style nonce="{{ csp_nonce }}">
+  {% if as_appearance is defined and as_appearance.tokens %}
+  {% set _tk = as_appearance.tokens %}
+  <style id="cmpDynamicThemeStyle" nonce="{{ csp_nonce }}">
     :root {
-      {% if as_appearance.custom_primary %}--primary: {{ as_appearance.custom_primary }}; --as-primary: {{ as_appearance.custom_primary }};{% endif %}
-      {% if as_appearance.custom_radius %}--radius-lg: {{ as_appearance.custom_radius }};{% endif %}
+      --primary: {{ _tk.primary }};
+      --primary-hover: {{ _tk.primary_hover }};
+      --primary-rgb: {{ _tk.primary_rgb }};
+      --primary-soft: rgba({{ _tk.primary_rgb }}, 0.10);
+      --sidebar-from: {{ _tk.sidebar_from }};
+      --sidebar-to: {{ _tk.sidebar_to }};
+      --sidebar-active: {{ _tk.sidebar_active }};
+      --bg-canvas: {{ _tk.bg_canvas }};
+      --mint: {{ _tk.secondary }};
+      --pink: {{ _tk.accent }};
+      --radius-lg: {{ _tk.radius_lg }};
+      --border-subtle: rgba({{ _tk.primary_rgb }}, 0.11);
+      --border-strong: rgba({{ _tk.primary_rgb }}, 0.24);
+      --shadow-focus: 0 0 0 3px rgba({{ _tk.primary_rgb }}, 0.22);
+      --as-primary: {{ _tk.primary }};
+      --as-primary-dark: {{ _tk.primary_hover }};
+      --as-bg: {{ _tk.bg_canvas }};
+      --as-navy-top: {{ _tk.sidebar_from }};
+      --as-navy-bot: {{ _tk.sidebar_to }};
+    }
+    html[data-theme="dark"],
+    html[data-as-theme="dark"] {
+      --primary: {{ _tk.dark_primary }};
+      --primary-hover: {{ _tk.dark_primary_hover }};
+      --primary-rgb: {{ _tk.dark_primary_rgb }};
+      --primary-soft: rgba({{ _tk.dark_primary_rgb }}, 0.18);
+      --sidebar-from: {{ _tk.dark_sidebar_from }};
+      --sidebar-to: {{ _tk.dark_sidebar_to }};
+      --sidebar-active: {{ _tk.dark_sidebar_active }};
+      --bg-canvas: #0f1222;
+      --border-subtle: rgba(180, 188, 216, 0.14);
+      --border-strong: rgba(180, 188, 216, 0.28);
+      --shadow-focus: 0 0 0 3px rgba({{ _tk.dark_primary_rgb }}, 0.32);
+      --as-primary: {{ _tk.dark_primary }};
+      --as-primary-dark: {{ _tk.dark_primary_hover }};
+      --as-bg: #0f1222;
+      --as-navy-top: {{ _tk.dark_sidebar_from }};
+      --as-navy-bot: {{ _tk.dark_sidebar_to }};
     }
   </style>
   {% endif %}
@@ -110,6 +148,73 @@
         <a href="{{ url_for('developer.developer_login') }}">Developer Console</a>
       </div>
     </footer>
+  </div>
+  {% endif %}
+
+  {% if show_app_shell and as_appearance is defined and as_appearance.theme_allow_user_override == '1' %}
+  <!-- Personal Color Theme Picker Modal (Available to all logged-in users when Admin allows overrides) -->
+  <div id="cmpUserThemeModal" class="cmp-modal-backdrop as-no-print" aria-hidden="true">
+    <div class="cmp-modal-box" style="max-width:540px;" role="dialog" aria-modal="true" aria-labelledby="cmpUserThemeTitle">
+      <button type="button" class="cmp-modal-close" data-close-modal="cmpUserThemeModal">✕ Close</button>
+      <div style="padding-right:70px;margin-bottom:14px;">
+        <h2 id="cmpUserThemeTitle" style="margin:0 0 4px;font-size:1.15rem;">🎨 Personalize Your Color Theme</h2>
+        <p style="margin:0;font-size:0.82rem;color:var(--text-secondary);">Choose your preferred color palette &amp; mode. Saved to your account across devices.</p>
+      </div>
+
+      <div style="margin-bottom:14px;">
+        <label style="display:block;font-size:0.78rem;font-weight:700;margin-bottom:6px;color:var(--text-secondary);">Display Mode</label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="cmp-btn cmp-btn-secondary cmp-btn-sm" data-ut-mode="inherit">🏢 Institute Default</button>
+          <button type="button" class="cmp-btn cmp-btn-secondary cmp-btn-sm" data-ut-mode="light">☀️ Light</button>
+          <button type="button" class="cmp-btn cmp-btn-secondary cmp-btn-sm" data-ut-mode="dark">🌙 Dark</button>
+        </div>
+      </div>
+
+      <div style="margin-bottom:14px;">
+        <label style="display:block;font-size:0.78rem;font-weight:700;margin-bottom:6px;color:var(--text-secondary);">Color Theme Presets</label>
+        <div class="cmp-theme-grid" id="cmpUserPresetGrid">
+          {% for pkey, pinfo in (as_theme_presets or {}).items() %}
+          <button type="button" class="as-swatch-card {{ 'is-selected' if as_appearance.theme_preset == pkey else '' }}"
+                  data-ut-preset="{{ pkey }}"
+                  data-ut-primary="{{ pinfo.primary }}"
+                  data-ut-sidebar="{{ pinfo.sidebar }}"
+                  data-ut-secondary="{{ pinfo.secondary }}"
+                  data-ut-accent="{{ pinfo.accent }}"
+                  data-ut-bg="{{ pinfo.bg }}">
+            <span class="as-swatch-dot" style="background:{{ pinfo.primary }};"></span>
+            <span>{{ pinfo.label }}</span>
+          </button>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:16px;">
+        <div>
+          <label for="cmpUtCustomPrimary" style="display:block;font-size:0.76rem;font-weight:700;margin-bottom:4px;">Custom Accent</label>
+          <input id="cmpUtCustomPrimary" type="color" value="{{ as_appearance.theme_primary or '#5e35f2' }}" style="width:100%;height:38px;border:1px solid var(--border-strong);border-radius:8px;cursor:pointer;background:var(--bg-input);" />
+        </div>
+        <div>
+          <label for="cmpUtCustomSidebar" style="display:block;font-size:0.76rem;font-weight:700;margin-bottom:4px;">Custom Sidebar</label>
+          <input id="cmpUtCustomSidebar" type="color" value="{{ as_appearance.theme_sidebar or '#5e35f2' }}" style="width:100%;height:38px;border:1px solid var(--border-strong);border-radius:8px;cursor:pointer;background:var(--bg-input);" />
+        </div>
+        <div>
+          <label for="cmpUtSpacing" style="display:block;font-size:0.76rem;font-weight:700;margin-bottom:4px;">Density</label>
+          <select id="cmpUtSpacing" class="cmp-select" style="height:38px;padding:4px 8px;font-size:0.82rem;">
+            <option value="inherit">Default</option>
+            <option value="comfortable">Comfortable</option>
+            <option value="compact">Compact</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--border-subtle);">
+        <button type="button" class="cmp-btn cmp-btn-secondary cmp-btn-sm" id="cmpUtResetBtn">↺ Institute Default</button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="cmp-btn cmp-btn-secondary cmp-btn-sm" data-close-modal="cmpUserThemeModal">Cancel</button>
+          <button type="button" class="cmp-btn cmp-btn-primary cmp-btn-sm" id="cmpUtSaveBtn">✓ Save My Theme</button>
+        </div>
+      </div>
+    </div>
   </div>
   {% endif %}
 

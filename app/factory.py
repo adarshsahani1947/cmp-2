@@ -473,19 +473,29 @@ def create_app(test_config: Dict[str, Any] | None = None) -> Flask:
         try:
             from app.core.cache import ttl_get_or_load
             from app.database.schema import get_db_path
-            from app.modules.administration.appearance import get_effective_appearance
+            from app.modules.administration.appearance import ALLOWED_PRESETS, get_effective_appearance
             role, uid, _, _, _ = get_active_web_session()
             if not uid or role not in ("student", "teacher", "admin", "developer"):
-                return {"as_appearance": ttl_get_or_load(f"ctx:appearance_default:{get_db_path()}", lambda: get_effective_appearance(None, None), ttl_sec=30.0)}
-            return {"as_appearance": get_effective_appearance(role, int(uid))}
+                eff = ttl_get_or_load(
+                    f"ctx:appearance_default:{get_db_path()}",
+                    lambda: get_effective_appearance(None, None),
+                    ttl_sec=30.0,
+                )
+            else:
+                eff = get_effective_appearance(role, int(uid))
+            return {"as_appearance": eff, "as_theme_presets": ALLOWED_PRESETS}
         except Exception:
-            return {"as_appearance": {
-                "theme_mode": "original", "theme_preset": "sky",
-                "theme_primary": "#0284c7", "theme_secondary": "#0f766e",
-                "theme_accent": "#38bdf8", "theme_sidebar": "#e0f2fe",
-                "theme_bg": "#f0f9ff", "theme_radius": "14",
-                "theme_font": "system", "theme_spacing": "comfortable",
-                "theme_sidebar_state": "expanded", "theme_allow_user_override": "1",
-            }}
+            return {
+                "as_appearance": {
+                    "theme_mode": "light", "theme_preset": "indigo",
+                    "theme_primary": "#5e35f2", "theme_secondary": "#3ed598",
+                    "theme_accent": "#ff5c8d", "theme_sidebar": "#5e35f2",
+                    "theme_bg": "#f4f6fc", "theme_radius": "16",
+                    "theme_font": "system", "theme_spacing": "comfortable",
+                    "theme_sidebar_state": "expanded", "theme_allow_user_override": "1",
+                    "tokens": {},
+                },
+                "as_theme_presets": {},
+            }
 
     return app

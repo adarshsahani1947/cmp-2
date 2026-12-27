@@ -41,6 +41,9 @@
       <a href="{{ url_for('switch_language', lang_code='hi', next=_cur_path) }}" class="{{ 'is-active' if lang == 'hi' else '' }}">हिं</a>
     </div>
 
+    {% if as_appearance is defined and as_appearance.theme_allow_user_override == '1' %}
+    <button type="button" class="cmp-icon-btn" id="cmpUserThemeBtn" data-open-modal="cmpUserThemeModal" title="Personalize Color Theme" aria-label="Personalize Color Theme">🎨</button>
+    {% endif %}
     <button type="button" class="cmp-icon-btn" id="cmpThemeToggleBtn" title="Toggle Dark Mode" aria-label="Toggle Dark Mode">🌙</button>
 
     <div class="cmp-dropdown">
@@ -54,11 +57,14 @@
         </div>
         {% if effective_nav_role == 'admin' %}
           <a href="{{ url_for('admin.admin_profile') }}">👤 Profile</a>
-          <a href="{{ url_for('platform_ext.admin_appearance') }}">🎨 Appearance</a>
+          <a href="{{ url_for('platform_ext.admin_appearance') }}">🎨 Institute Appearance</a>
         {% elif effective_nav_role == 'teacher' %}
           <a href="{{ url_for('teacher.teacher_profile') }}">👤 My Profile</a>
         {% elif effective_nav_role == 'student' %}
           <a href="{{ url_for('student.student_profile') }}">👤 My Profile</a>
+        {% endif %}
+        {% if as_appearance is defined and as_appearance.theme_allow_user_override == '1' %}
+          <button type="button" data-open-modal="cmpUserThemeModal">🎨 My Color Theme</button>
         {% endif %}
         <button type="button" data-open-modal="asAboutInstituteModal">ℹ️ About Institute</button>
         <a href="{{ url_for('public.logout', role=effective_nav_role) if effective_nav_role else url_for('public.logout') }}" style="color:var(--danger);">🔒 Logout</a>
