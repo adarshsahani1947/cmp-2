@@ -63,6 +63,7 @@
           {% endif %}
           {{ nav_item('adm_faculty', url_for('admin.admin_faculty'), '👨‍🏫', 'Faculty', ep == 'admin.admin_faculty') }}
           {{ nav_item('adm_idcards', url_for('admin.admin_id_cards_batch_print'), '🪪', 'Batch ID Cards', ep == 'admin.admin_id_cards_batch_print') }}
+          {{ nav_item('adm_print_studio', url_for('admin.admin_print_studio'), '🖨️', 'Print Studio', ep in ('admin.admin_print_studio', 'admin.admin_print_studio_render')) }}
         </div>
       </div>
 

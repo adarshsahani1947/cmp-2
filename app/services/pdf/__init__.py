@@ -24,6 +24,14 @@ from app.services.pdf.documents import (
     build_teacher_report_pdf,
     store_private_pdf,
 )
+from app.services.pdf.custom_print import (
+    STUDENT_PRINT_FIELDS,
+    TEACHER_PRINT_FIELDS,
+    build_custom_people_pdf,
+    format_person_field,
+    get_print_fields,
+    resolve_selected_fields,
+)
 
 __all__ = [
     "PDF_COLORS",
@@ -44,4 +52,10 @@ __all__ = [
     "build_admin_summary_report_pdf",
     "build_privacy_data_export_pdf",
     "store_private_pdf",
+    "STUDENT_PRINT_FIELDS",
+    "TEACHER_PRINT_FIELDS",
+    "build_custom_people_pdf",
+    "format_person_field",
+    "get_print_fields",
+    "resolve_selected_fields",
 ]

@@ -9,6 +9,7 @@
   <div style="display:flex;gap:8px;flex-wrap:wrap;">
     <a class="as-btn as-btn-outline" href="{{ url_for('admin.admin_student_hub') }}">&larr; Student Hub</a>
     <a class="as-btn as-btn-outline" href="{{ url_for('admin.admin_students_print_list', scope=('class' if cls_filter else 'all'), school_class=cls_filter, batch=batch_filter, status=status_filter) }}" target="_blank">🖨️ Print All ({{ pager.total if list_loaded else total_students_count }})</a>
+    <a class="as-btn as-btn-outline" href="{{ url_for('admin.admin_print_studio', entity='student', school_class=cls_filter, batch=batch_filter, status=status_filter) }}">🧩 Print Studio</a>
     <a class="as-btn as-btn-secondary" href="{{ url_for('admin.admin_id_cards_batch_print', scope=('class' if cls_filter else 'all'), school_class=cls_filter, batch=batch_filter) }}" target="_blank">🪪 Print ID Cards</a>
     <a class="as-btn as-btn-outline" href="{{ url_for('admin.admin_students_export_csv') }}">⬇️ Export CSV</a>
     <a class="as-btn as-btn-primary" href="{{ url_for('admin.admin_student_form') }}">➕ Enroll Student</a>
@@ -55,6 +56,7 @@
     <span style="font-size:0.84rem;font-weight:700;color:#0c4a6e;"><span id="asStuSelCount">0</span> student(s) selected</span>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <button type="button" class="as-btn as-btn-primary as-btn-sm" onclick="asPrintSelectedStudents('roster')">🖨️ Print Selected List</button>
+      <button type="button" class="as-btn as-btn-outline as-btn-sm" onclick="asPrintSelectedStudents('custom')">🧩 Custom Print / PDF</button>
       <button type="button" class="as-btn as-btn-secondary as-btn-sm" onclick="asPrintSelectedStudents('idcards')">🪪 Print Selected ID Cards</button>
     </div>
   </div>
@@ -115,6 +117,10 @@ function asUpdateStuSelBar() {
 function asPrintSelectedStudents(mode) {
   var ids = Array.prototype.slice.call(document.querySelectorAll(".as-stu-cb:checked")).map(function(cb){ return cb.value; });
   if (!ids.length) return;
+  if (mode === "custom") {
+    window.location.href = "{{ url_for('admin.admin_print_studio') }}?entity=student&scope=selected&ids=" + encodeURIComponent(ids.join(","));
+    return;
+  }
   var base = (mode === "idcards") ? "{{ url_for('admin.admin_id_cards_batch_print') }}" : "{{ url_for('admin.admin_students_print_list') }}";
   window.open(base + "?scope=selected&ids=" + encodeURIComponent(ids.join(",")), "_blank");
 }

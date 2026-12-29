@@ -1,0 +1,200 @@
+{% extends "layout/base.html" %}
+{% block title %}{{ doc_title }} — {{ cfg.INSTITUTE_NAME }}{% endblock %}
+{% block extra_head %}
+<style>
+  @media print {
+    * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    @page {
+      size: A4 {{ 'landscape' if is_landscape else 'portrait' }};
+      margin: {{ '5mm' if density == 'ultra' else ('7mm' if density == 'compact' else '10mm') }};
+    }
+    .as-container, .cmp-content, .cmp-main-wrap { max-width: 100% !important; padding: 0 !important; margin: 0 !important; }
+    .as-card { box-shadow: none !important; border: none !important; padding: 0 !important; margin: 0 !important; }
+    .cp-card, .cp-dossier { break-inside: avoid; page-break-inside: avoid; }
+    thead { display: table-header-group; }
+  }
+  .cp-hdr {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    background: #0c4a6e; color: #fff; border-radius: 6px;
+    padding: {{ '4px 9px' if header_mode == 'minimal' else ('7px 12px' if density != 'standard' else '10px 14px') }};
+    margin-bottom: {{ '5px' if density == 'ultra' else '8px' }};
+  }
+  .cp-tbl {
+    width: 100%; border-collapse: collapse;
+    font-size: {{ '0.64rem' if density == 'ultra' else ('0.73rem' if density == 'compact' else '0.82rem') }};
+    line-height: {{ '1.15' if density == 'ultra' else ('1.25' if density == 'compact' else '1.35') }};
+  }
+  .cp-tbl th {
+    background: #0c4a6e; color: #fff; text-align: left; font-weight: 700;
+    padding: {{ '2px 3px' if density == 'ultra' else ('3.5px 5px' if density == 'compact' else '5px 7px') }};
+    border: 1px solid #0369a1; white-space: nowrap;
+  }
+  .cp-tbl td {
+    padding: {{ '2px 3px' if density == 'ultra' else ('3px 5px' if density == 'compact' else '5px 7px') }};
+    border: 1px solid #cbd5e1; vertical-align: top;
+  }
+  .cp-tbl tbody tr:nth-child(even) { background: #f0f9ff; }
+  .cp-tbl .ta-r { text-align: right; }
+  .cp-tbl .ta-c { text-align: center; }
+  .cp-sig-cell { min-width: 78px; height: {{ '18px' if density == 'ultra' else '24px' }}; }
+  .cp-cards {
+    display: grid;
+    grid-template-columns: repeat({{ 3 if is_landscape else 2 }}, minmax(0, 1fr));
+    gap: {{ '6px' if density == 'ultra' else '9px' }};
+  }
+  .cp-card {
+    border: 1px solid #0369a1; border-radius: 6px; overflow: hidden; background: #fff;
+    font-size: {{ '0.64rem' if density == 'ultra' else ('0.73rem' if density == 'compact' else '0.82rem') }};
+  }
+  .cp-card-hdr {
+    display: flex; align-items: center; gap: 7px; background: #0c4a6e; color: #fff;
+    padding: {{ '3px 6px' if density == 'ultra' else '5px 8px' }};
+  }
+  .cp-card-hdr img, .cp-dossier-hdr img { width: 28px; height: 28px; border-radius: 4px; object-fit: cover; background: #fff; flex-shrink: 0; }
+  .cp-kv { width: 100%; border-collapse: collapse; }
+  .cp-kv th {
+    width: 34%; background: #f0f9ff; text-align: left; font-weight: 700;
+    padding: {{ '1.5px 4px' if density == 'ultra' else '2.5px 6px' }};
+    border-top: 1px solid #e2e8f0;
+  }
+  .cp-kv td { padding: {{ '1.5px 4px' if density == 'ultra' else '2.5px 6px' }}; border-top: 1px solid #e2e8f0; }
+  .cp-dossier {
+    border: 1px solid #0369a1; border-radius: 6px; overflow: hidden; background: #fff;
+    margin-bottom: {{ '6px' if density == 'ultra' else '10px' }};
+    font-size: {{ '0.66rem' if density == 'ultra' else ('0.74rem' if density == 'compact' else '0.82rem') }};
+  }
+  .cp-dossier-hdr {
+    display: flex; align-items: center; gap: 8px; background: #0c4a6e; color: #fff;
+    padding: {{ '4px 7px' if density == 'ultra' else '6px 9px' }};
+  }
+  .cp-dossier-tbl { width: 100%; border-collapse: collapse; }
+  .cp-dossier-tbl th {
+    width: 16%; background: #f0f9ff; text-align: left; font-weight: 700;
+    padding: {{ '2px 4px' if density == 'ultra' else '3px 6px' }};
+    border: 1px solid #cbd5e1;
+  }
+  .cp-dossier-tbl td {
+    width: 34%;
+    padding: {{ '2px 4px' if density == 'ultra' else '3px 6px' }};
+    border: 1px solid #cbd5e1;
+  }
+</style>
+{% endblock %}
+{% block content %}
+<div class="as-no-print as-page-head">
+  <div>
+    <h1>🖨️ {{ doc_title }}</h1>
+    <p class="as-page-sub">{{ records|length }} record(s) &bull; Layout: <strong>{{ layout|title }}</strong> &bull; Density: <strong>{{ density|title }}</strong> &bull; {{ 'Landscape' if is_landscape else 'Portrait' }} &bull; Female contacts &amp; Aadhaar masked.</p>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <button type="button" class="as-btn as-btn-primary" onclick="window.print()">🖨️ Print Now</button>
+    <a class="as-btn as-btn-secondary" href="{{ url_for('admin.admin_print_studio_render', **pdf_url_args) }}" target="_blank">📄 Download Compact PDF</a>
+    <a class="as-btn as-btn-outline" href="{{ url_for('admin.admin_print_studio', entity=entity) }}">← Customize</a>
+  </div>
+</div>
+
+<div class="as-card" style="padding:{{ '6px' if density == 'ultra' else '10px' }};">
+  {% if header_mode == 'full' %}
+  <div class="cp-hdr">
+    <div style="display:flex;align-items:center;gap:9px;">
+      <img src="{{ url_for('static', filename=cfg.LOGO_PATH) }}" alt="{{ cfg.LOGO_ALT }}" style="width:{{ '30px' if density == 'ultra' else '38px' }};height:{{ '30px' if density == 'ultra' else '38px' }};border-radius:6px;background:#fff;padding:1px;object-fit:cover;" onerror="this.style.display='none'" />
+      <div>
+        <div style="font-size:{{ '0.88rem' if density == 'ultra' else '1.02rem' }};font-weight:900;">{{ cfg.INSTITUTE_FULL_NAME }}</div>
+        <div style="font-size:0.68rem;color:#e0f2fe;">{{ doc_title }} &bull; {{ scope_label }}</div>
+      </div>
+    </div>
+    <div style="text-align:right;font-size:0.68rem;">
+      <div><strong>{{ records|length }} {{ entity|title }}(s)</strong></div>
+      <div>{{ generated_at }}</div>
+    </div>
+  </div>
+  {% elif header_mode == 'minimal' %}
+  <div class="cp-hdr">
+    <div style="font-size:0.78rem;font-weight:800;">{{ cfg.INSTITUTE_NAME }} — {{ doc_title }}</div>
+    <div style="font-size:0.66rem;">{{ records|length }} record(s) &bull; {{ generated_at }}</div>
+  </div>
+  {% endif %}
+
+  {% if layout == 'table' %}
+  <div class="as-table-wrap">
+    <table class="cp-tbl">
+      <thead>
+        <tr>
+          {% if show_serial %}<th class="ta-c" style="width:26px;">#</th>{% endif %}
+          {% for f in fields %}
+          <th class="{{ 'ta-r' if f.align == 'right' else ('ta-c' if f.align == 'center' else '') }}">{{ f.short }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for rec in records %}
+        <tr>
+          {% if show_serial %}<td class="ta-c">{{ loop.index }}</td>{% endif %}
+          {% for c in rec.cells %}
+          <td class="{{ 'cp-sig-cell' if c.key == 'signature_col' else '' }} {{ 'ta-r' if c.align == 'right' else ('ta-c' if c.align == 'center' else '') }}">{{ c.value }}</td>
+          {% endfor %}
+        </tr>
+        {% else %}
+        <tr><td colspan="{{ fields|length + (1 if show_serial else 0) }}" style="text-align:center;padding:12px;">No records matched.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% elif layout == 'cards' %}
+  <div class="cp-cards">
+    {% for rec in records %}
+    <div class="cp-card">
+      <div class="cp-card-hdr">
+        {% if include_photo and rec.photo %}
+        <img src="{{ url_for('public.serve_private_media', filename=rec.photo) }}" alt="" onerror="this.style.display='none'" />
+        {% endif %}
+        <div style="min-width:0;">
+          <div style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ rec.title }}</div>
+          <div style="font-size:0.9em;color:#e0f2fe;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ rec.sub }}</div>
+        </div>
+      </div>
+      <table class="cp-kv">
+        {% for c in rec.cells %}
+        {% if c.key not in ('name', 'full_name') and (not compact_empty or c.value not in ('-', '') or c.key == 'signature_col') %}
+        <tr><th>{{ c.short }}</th><td>{{ '__________________' if c.key == 'signature_col' else c.value }}</td></tr>
+        {% endif %}
+        {% endfor %}
+      </table>
+    </div>
+    {% else %}
+    <p>No records matched.</p>
+    {% endfor %}
+  </div>
+
+  {% else %}
+  {% for rec in records %}
+  {% set shown = rec.shown_cells %}
+  <div class="cp-dossier">
+    <div class="cp-dossier-hdr">
+      {% if include_photo and rec.photo %}
+      <img src="{{ url_for('public.serve_private_media', filename=rec.photo) }}" alt="" onerror="this.style.display='none'" />
+      {% endif %}
+      <div><strong>{{ rec.title }}</strong> <span style="font-size:0.88em;color:#e0f2fe;">— {{ rec.sub }}</span></div>
+    </div>
+    <table class="cp-dossier-tbl">
+      <tbody>
+        {% for i in range(0, shown|length, 2) %}
+        <tr>
+          <th>{{ shown[i].short }}</th>
+          <td {% if i + 1 >= shown|length %}colspan="3"{% endif %}>{{ '______________________' if shown[i].key == 'signature_col' else shown[i].value }}</td>
+          {% if i + 1 < shown|length %}
+          <th>{{ shown[i + 1].short }}</th>
+          <td>{{ '______________________' if shown[i + 1].key == 'signature_col' else shown[i + 1].value }}</td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p>No records matched.</p>
+  {% endfor %}
+  {% endif %}
+</div>
+{% endblock %}

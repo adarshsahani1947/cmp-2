@@ -483,6 +483,436 @@ def admin_students_print_list() -> Any:
     )
 
 
+def _parse_int_id_list(values: Any) -> List[int]:
+    out: List[int] = []
+    seen: set[int] = set()
+    raw_list = values if isinstance(values, (list, tuple)) else [values]
+    for chunk in raw_list:
+        for tok in str(chunk or "").split(","):
+            tok = tok.strip()
+            if tok.isdigit():
+                iv = int(tok)
+                if iv > 0 and iv not in seen:
+                    out.append(iv)
+                    seen.add(iv)
+    return out
+
+
+def _load_custom_print_records(
+    conn: Any,
+    entity_type: str,
+    *,
+    scope: str,
+    selected_ids: List[int],
+    school_class: str = "",
+    batch: str = "",
+    gender: str = "",
+    subject: str = "",
+    status_filter: str = "Active",
+    need_att: bool = False,
+    need_money: bool = False,
+    need_assign: bool = False,
+    sort_by: str = "",
+) -> List[Dict[str, Any]]:
+    if entity_type == "teacher":
+        sql = "SELECT * FROM teachers WHERE 1=1"
+        params: List[Any] = []
+        if scope == "selected":
+            if not selected_ids:
+                return []
+            ph = ",".join("?" for _ in selected_ids)
+            sql += f" AND id IN ({ph})"
+            params.extend(selected_ids)
+        else:
+            if status_filter and status_filter != "All":
+                sql += " AND COALESCE(status,'Active') = ?"
+                params.append(status_filter)
+            if subject:
+                sql += " AND LOWER(TRIM(COALESCE(subject,''))) = LOWER(?)"
+                params.append(subject)
+        order_map = {
+            "name": "full_name ASC",
+            "subject": "subject ASC, full_name ASC",
+            "joining_date": "joining_date DESC, full_name ASC",
+            "status": "status ASC, full_name ASC",
+        }
+        sql += f" ORDER BY {order_map.get(sort_by, 'full_name ASC')}"
+        rows = [dict(r) for r in conn.execute(sql, tuple(params)).fetchall()]
+        if not rows:
+            return rows
+        t_ids = [int(r["id"]) for r in rows]
+        ph = ",".join("?" for _ in t_ids)
+        if need_assign:
+            amap: Dict[int, List[str]] = {}
+            for ar in conn.execute(
+                f"SELECT teacher_id, school_class, batch FROM class_teacher_assignments WHERE teacher_id IN ({ph}) ORDER BY school_class ASC, batch ASC",
+                tuple(t_ids),
+            ).fetchall():
+                lbl = f"{ar['school_class']} ({ar['batch']})" if ar["batch"] else str(ar["school_class"])
+                amap.setdefault(int(ar["teacher_id"]), []).append(lbl)
+            for r in rows:
+                r["_class_assignments"] = amap.get(int(r["id"]), [])
+        if need_att:
+            t_att: Dict[int, Dict[str, int]] = {}
+            for ar in conn.execute(
+                f"""
+                SELECT teacher_id,
+                       COUNT(*) AS total,
+                       SUM(CASE WHEN status='Present' THEN 1 ELSE 0 END) AS present,
+                       SUM(CASE WHEN status='Absent' THEN 1 ELSE 0 END) AS absent,
+                       SUM(CASE WHEN status IN ('Leave','Half Day') THEN 1 ELSE 0 END) AS leave_cnt
+                FROM teacher_attendance WHERE teacher_id IN ({ph}) GROUP BY teacher_id
+                """,
+                tuple(t_ids),
+            ).fetchall():
+                t_att[int(ar["teacher_id"])] = {
+                    "total": int(ar["total"] or 0),
+                    "present": int(ar["present"] or 0),
+                    "absent": int(ar["absent"] or 0),
+                    "leave": int(ar["leave_cnt"] or 0),
+                }
+            for r in rows:
+                r["_att_summary"] = t_att.get(int(r["id"]), {})
+        if need_money:
+            t_pay: Dict[int, Dict[str, Any]] = {}
+            for pr in conn.execute(
+                f"SELECT teacher_id, COUNT(*) AS cnt, COALESCE(SUM(CASE WHEN status='Paid' THEN amount ELSE 0 END), 0) AS tot FROM teacher_payments WHERE teacher_id IN ({ph}) GROUP BY teacher_id",
+                tuple(t_ids),
+            ).fetchall():
+                t_pay[int(pr["teacher_id"])] = {"count": int(pr["cnt"] or 0), "total_paid": float(pr["tot"] or 0.0)}
+            for r in rows:
+                r["_payout_summary"] = t_pay.get(int(r["id"]), {})
+        return rows
+
+    # Students
+    sql = """
+        SELECT s.*, br.route_name AS bus_route_name
+        FROM students s
+        LEFT JOIN bus_routes br ON br.id = s.bus_route_id
+        WHERE 1=1
+    """
+    params = []
+    if scope == "selected":
+        if not selected_ids:
+            return []
+        ph = ",".join("?" for _ in selected_ids)
+        sql += f" AND s.id IN ({ph})"
+        params.extend(selected_ids)
+    else:
+        if status_filter and status_filter != "All":
+            sql += " AND COALESCE(s.status,'Active') = ?"
+            params.append(status_filter)
+        if school_class:
+            sql += " AND LOWER(TRIM(COALESCE(s.school_class,''))) = LOWER(?)"
+            params.append(school_class)
+        if batch:
+            sql += " AND LOWER(TRIM(COALESCE(s.batch,''))) = LOWER(?)"
+            params.append(batch)
+        if gender and gender != "All":
+            sql += " AND LOWER(TRIM(COALESCE(s.gender,''))) = LOWER(?)"
+            params.append(gender)
+    order_map_s = {
+        "roll": "s.school_class ASC, s.batch ASC, CAST(NULLIF(s.roll_number,'') AS INTEGER) ASC, s.name ASC",
+        "name": "s.name ASC",
+        "admission_number": "s.admission_number ASC",
+        "admission_date": "s.admission_date DESC, s.name ASC",
+        "class": "s.school_class ASC, s.batch ASC, s.name ASC",
+    }
+    sql += f" ORDER BY {order_map_s.get(sort_by, order_map_s['roll'])}"
+    rows = [dict(r) for r in conn.execute(sql, tuple(params)).fetchall()]
+    if not rows:
+        return rows
+    s_ids = [int(r["id"]) for r in rows]
+    ph = ",".join("?" for _ in s_ids)
+    if need_att:
+        s_att: Dict[int, Dict[str, int]] = {}
+        for ar in conn.execute(
+            f"""
+            SELECT student_id,
+                   COUNT(*) AS total,
+                   SUM(CASE WHEN status='Present' THEN 1 ELSE 0 END) AS present,
+                   SUM(CASE WHEN status='Absent' THEN 1 ELSE 0 END) AS absent,
+                   SUM(CASE WHEN status IN ('Leave','Half Day') THEN 1 ELSE 0 END) AS leave_cnt
+            FROM attendance WHERE student_id IN ({ph}) GROUP BY student_id
+            """,
+            tuple(s_ids),
+        ).fetchall():
+            s_att[int(ar["student_id"])] = {
+                "total": int(ar["total"] or 0),
+                "present": int(ar["present"] or 0),
+                "absent": int(ar["absent"] or 0),
+                "leave": int(ar["leave_cnt"] or 0),
+            }
+        for r in rows:
+            r["_att_summary"] = s_att.get(int(r["id"]), {})
+    if need_money:
+        s_fee: Dict[int, Dict[str, Any]] = {}
+        for fr in conn.execute(
+            f"SELECT student_id, COUNT(*) AS cnt, COALESCE(SUM(CASE WHEN status='Paid' THEN amount ELSE 0 END), 0) AS tot FROM fees WHERE student_id IN ({ph}) GROUP BY student_id",
+            tuple(s_ids),
+        ).fetchall():
+            s_fee[int(fr["student_id"])] = {"count": int(fr["cnt"] or 0), "total_paid": float(fr["tot"] or 0.0)}
+        for r in rows:
+            r["_fee_summary"] = s_fee.get(int(r["id"]), {})
+    return rows
+
+
+@admin_bp.route("/print-studio")
+@admin_required
+def admin_print_studio() -> Any:
+    """Interactive compact Custom Print Builder for single or grouped Students & Teachers."""
+    from app.services.pdf.custom_print import STUDENT_PRINT_FIELDS, TEACHER_PRINT_FIELDS
+
+    entity = (request.args.get("entity") or "student").strip().lower()
+    if entity not in ("student", "teacher"):
+        entity = "student"
+    scope = (request.args.get("scope") or "").strip().lower()
+    pre_ids = _parse_int_id_list(request.args.getlist("ids") or [request.args.get("ids") or ""])
+    if not scope:
+        scope = "selected" if pre_ids else "all"
+    cls_filter = (request.args.get("school_class") or "").strip()
+    batch_filter = (request.args.get("batch") or "").strip()
+    status_filter = (request.args.get("status") or "Active").strip()
+    subject_filter = (request.args.get("subject") or "").strip()
+    gender_filter = (request.args.get("gender") or "All").strip()
+
+    conn = get_db_connection()
+    try:
+        students_min = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT id, name, admission_number, roll_number, school_class, batch, gender, status FROM students ORDER BY school_class ASC, batch ASC, CAST(NULLIF(roll_number,'') AS INTEGER) ASC, name ASC"
+            ).fetchall()
+        ]
+        teachers_min = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT id, full_name, username, subject, qualification, status FROM teachers ORDER BY full_name ASC"
+            ).fetchall()
+        ]
+        db_classes = [r[0] for r in conn.execute("SELECT DISTINCT school_class FROM students WHERE TRIM(COALESCE(school_class,'')) != '' ORDER BY school_class ASC").fetchall()]
+        db_batches = [r[0] for r in conn.execute("SELECT DISTINCT batch FROM students WHERE TRIM(COALESCE(batch,'')) != '' ORDER BY batch ASC").fetchall()]
+        db_subjects = [r[0] for r in conn.execute("SELECT DISTINCT subject FROM teachers WHERE TRIM(COALESCE(subject,'')) != '' ORDER BY subject ASC").fetchall()]
+    finally:
+        conn.close()
+
+    return render_template(
+        "admin/print_studio.html",
+        entity=entity,
+        scope=scope,
+        pre_ids=pre_ids,
+        cls_filter=cls_filter,
+        batch_filter=batch_filter,
+        status_filter=status_filter,
+        subject_filter=subject_filter,
+        gender_filter=gender_filter,
+        students_min=students_min,
+        teachers_min=teachers_min,
+        db_classes=db_classes,
+        db_batches=db_batches,
+        db_subjects=db_subjects,
+        student_fields=STUDENT_PRINT_FIELDS,
+        teacher_fields=TEACHER_PRINT_FIELDS,
+    )
+
+
+@admin_bp.route("/print-studio/render", methods=["GET", "POST"])
+@admin_required
+def admin_print_studio_render() -> Any:
+    """Render compact custom PDF or printable HTML view for selected Students or Teachers."""
+    from werkzeug.utils import secure_filename as _sf
+    from app.core.audit.service import record_audit_event
+    from app.services.pdf.custom_print import (
+        build_custom_people_pdf,
+        format_person_field,
+        resolve_selected_fields,
+    )
+
+    vals = request.values
+    entity = (vals.get("entity") or "student").strip().lower()
+    if entity not in ("student", "teacher"):
+        entity = "student"
+    scope = (vals.get("scope") or "all").strip().lower()
+    if scope not in ("all", "filter", "class", "selected"):
+        scope = "all"
+    selected_ids = _parse_int_id_list(vals.getlist("ids") or [vals.get("ids") or ""])
+    cls_filter = (vals.get("school_class") or "").strip()
+    batch_filter = (vals.get("batch") or "").strip()
+    gender_filter = (vals.get("gender") or "All").strip()
+    subject_filter = (vals.get("subject") or "").strip()
+    status_filter = (vals.get("status") or "Active").strip()
+    sort_by = (vals.get("sort_by") or "").strip().lower()
+
+    raw_fields = vals.getlist("fields")
+    if not raw_fields and vals.get("fields_csv"):
+        raw_fields = [x.strip() for x in str(vals.get("fields_csv")).split(",") if x.strip()]
+    fields = resolve_selected_fields(entity, raw_fields)
+    field_keys = [f["key"] for f in fields]
+
+    layout = (vals.get("layout") or "table").strip().lower()
+    if layout not in ("table", "cards", "dossier"):
+        layout = "table"
+    density = (vals.get("density") or "compact").strip().lower()
+    if density not in ("ultra", "compact", "standard"):
+        density = "compact"
+    orientation = (vals.get("orientation") or "auto").strip().lower()
+    if orientation not in ("auto", "portrait", "landscape"):
+        orientation = "auto"
+    header_mode = (vals.get("header_mode") or "full").strip().lower()
+    if header_mode not in ("full", "minimal", "none"):
+        header_mode = "full"
+    output_fmt = (vals.get("output") or "pdf").strip().lower()
+    if output_fmt not in ("pdf", "html"):
+        output_fmt = "pdf"
+
+    include_photo = str(vals.get("include_photo") or "0") in ("1", "true", "on", "yes")
+    show_serial = str(vals.get("show_serial") or "0") in ("1", "true", "on", "yes")
+    compact_empty = str(vals.get("compact_empty") or "0") in ("1", "true", "on", "yes")
+    custom_title = (vals.get("title") or "").strip()[:90]
+
+    need_att = "att_summary" in field_keys
+    need_money = ("fee_summary" in field_keys) if entity == "student" else ("payout_summary" in field_keys)
+    need_assign = (entity == "teacher" and "class_assignments" in field_keys)
+
+    conn = get_db_connection()
+    try:
+        rows = _load_custom_print_records(
+            conn,
+            entity,
+            scope=scope,
+            selected_ids=selected_ids,
+            school_class=cls_filter if scope in ("filter", "class") else "",
+            batch=batch_filter if scope in ("filter", "class") else "",
+            gender=gender_filter if scope in ("filter", "class") else "All",
+            subject=subject_filter if scope in ("filter", "class") else "",
+            status_filter=status_filter,
+            need_att=need_att,
+            need_money=need_money,
+            need_assign=need_assign,
+            sort_by=sort_by,
+        )
+    finally:
+        conn.close()
+
+    if scope == "selected":
+        scope_label = f"Selected {entity.title()}(s) ({len(rows)})"
+    elif entity == "student":
+        parts = [cls_filter or "All Classes", batch_filter or "All Batches", status_filter]
+        if gender_filter and gender_filter != "All":
+            parts.append(gender_filter)
+        scope_label = " · ".join(parts) + f" ({len(rows)})"
+    else:
+        parts = [subject_filter or "All Subjects", status_filter]
+        scope_label = " · ".join(parts) + f" ({len(rows)})"
+
+    doc_title = custom_title or (f"Faculty Report — {scope_label}" if entity == "teacher" else f"Student Report — {scope_label}")
+    record_audit_event(
+        "admin_custom_print_generated",
+        actor_role="admin",
+        actor_id=session.get("admin_id"),
+        actor_name=str(session.get("admin_username") or "Admin"),
+        target_type=entity,
+        summary=f"Custom {output_fmt.upper()} ({layout}/{density}) for {len(rows)} {entity}(s), fields={','.join(field_keys[:12])}",
+    )
+
+    cfg = get_institute_config()
+    if output_fmt == "pdf":
+        pdf_bytes = build_custom_people_pdf(
+            entity_type=entity,
+            records=rows,
+            selected_fields=field_keys,
+            layout=layout,
+            density=density,
+            orientation=orientation,
+            header_mode=header_mode,
+            include_photo=include_photo,
+            show_serial=show_serial,
+            compact_empty=compact_empty,
+            title=doc_title,
+            subtitle=f"Scope: {scope_label}  |  Privacy: Female contacts & Aadhaar masked automatically",
+            cfg=cfg,
+        )
+        fname = _sf(f"{entity}_custom_{layout}_{density}.pdf") or "custom_report.pdf"
+        return Response(
+            pdf_bytes,
+            mimetype="application/pdf",
+            headers={"Content-Disposition": f'inline; filename="{fname}"'},
+        )
+
+    is_landscape = (orientation == "landscape") or (orientation == "auto" and layout == "table" and len(fields) >= 7)
+    formatted_rows = [
+        {
+            "raw": rec,
+            "photo": str(rec.get("photo") or "").strip(),
+            "title": str(rec.get("name") if entity == "student" else rec.get("full_name") or "-"),
+            "sub": (
+                f"Adm: {rec.get('admission_number') or '-'} · Roll: {rec.get('roll_number') or '-'} · {rec.get('school_class') or ''}"
+                if entity == "student"
+                else f"{rec.get('subject') or 'Faculty'} · {rec.get('status') or 'Active'}"
+            ),
+            "cells": [
+                {"key": f["key"], "short": f["short"], "align": f.get("align", "left"), "value": format_person_field(entity, rec, f["key"])}
+                for f in fields
+            ],
+        }
+        for rec in rows
+    ]
+    for item in formatted_rows:
+        item["shown_cells"] = [
+            c for c in item["cells"]
+            if (not compact_empty) or (c["value"] not in ("-", "")) or (c["key"] == "signature_col")
+        ]
+    pdf_url_args: Dict[str, str] = {
+        "entity": entity,
+        "scope": scope,
+        "status": status_filter,
+        "layout": layout,
+        "density": density,
+        "orientation": orientation,
+        "header_mode": header_mode,
+        "output": "pdf",
+        "fields_csv": ",".join(field_keys),
+    }
+    if selected_ids:
+        pdf_url_args["ids"] = ",".join(str(i) for i in selected_ids)
+    if cls_filter:
+        pdf_url_args["school_class"] = cls_filter
+    if batch_filter:
+        pdf_url_args["batch"] = batch_filter
+    if gender_filter and gender_filter != "All":
+        pdf_url_args["gender"] = gender_filter
+    if subject_filter:
+        pdf_url_args["subject"] = subject_filter
+    if sort_by:
+        pdf_url_args["sort_by"] = sort_by
+    if include_photo:
+        pdf_url_args["include_photo"] = "1"
+    if show_serial:
+        pdf_url_args["show_serial"] = "1"
+    if compact_empty:
+        pdf_url_args["compact_empty"] = "1"
+    if custom_title:
+        pdf_url_args["title"] = custom_title
+
+    return render_template(
+        "shared/custom_people_print.html",
+        entity=entity,
+        doc_title=doc_title,
+        scope_label=scope_label,
+        fields=fields,
+        records=formatted_rows,
+        layout=layout,
+        density=density,
+        is_landscape=is_landscape,
+        header_mode=header_mode,
+        include_photo=include_photo,
+        show_serial=show_serial,
+        compact_empty=compact_empty,
+        generated_at=now_in_timezone().strftime("%d %b %Y, %I:%M %p"),
+        pdf_url_args=pdf_url_args,
+    )
+
+
 @admin_bp.route("/id-cards/print")
 @admin_required
 def admin_id_cards_batch_print() -> Any:

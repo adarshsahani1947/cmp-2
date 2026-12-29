@@ -1,0 +1,284 @@
+{% extends "layout/base.html" %}
+{% block title %}Custom Print Studio (Students &amp; Faculty) — {{ cfg.INSTITUTE_NAME }}{% endblock %}
+{% block content %}
+<div class="as-page-head">
+  <div>
+    <h1>🖨️ Custom Print Studio — Compact PDF &amp; Print Builder</h1>
+    <p class="as-page-sub">Choose a single person or group (Students or Teachers), pick <strong>only the fields you want</strong>, and export a dense, compact A4 PDF or print preview with maximum data per page.</p>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <a class="as-btn as-btn-outline" href="{{ url_for('admin.admin_students') }}">🎓 Students</a>
+    <a class="as-btn as-btn-outline" href="{{ url_for('admin.admin_faculty') }}">👨‍🏫 Faculty</a>
+  </div>
+</div>
+
+<!-- Entity Tabs -->
+<div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
+  <a href="{{ url_for('admin.admin_print_studio', entity='student') }}" class="as-btn {{ 'as-btn-primary' if entity == 'student' else 'as-btn-outline' }}">🎓 Print Students</a>
+  <a href="{{ url_for('admin.admin_print_studio', entity='teacher') }}" class="as-btn {{ 'as-btn-primary' if entity == 'teacher' else 'as-btn-outline' }}">👨‍🏫 Print Teachers / Faculty</a>
+</div>
+
+<form id="psForm" method="POST" action="{{ url_for('admin.admin_print_studio_render') }}" target="_blank">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+  <input type="hidden" name="entity" value="{{ entity }}" />
+
+  <div class="as-grid as-grid-2" style="align-items:start;">
+    <!-- Step 1: Who to Print -->
+    <div class="as-card" style="margin-bottom:16px;">
+      <h2 style="margin-top:0;">1. Who to Print ({{ 'Students' if entity == 'student' else 'Teachers' }})</h2>
+
+      <div class="as-field">
+        <label>Selection Scope</label>
+        <select name="scope" id="psScope" onchange="psSyncScope()">
+          <option value="all" {{ 'selected' if scope == 'all' else '' }}>All {{ 'Students' if entity == 'student' else 'Teachers' }}</option>
+          <option value="filter" {{ 'selected' if scope in ('filter','class') else '' }}>Filter by {{ 'Class / Batch / Gender / Status' if entity == 'student' else 'Subject / Status' }}</option>
+          <option value="selected" {{ 'selected' if scope == 'selected' else '' }}>Hand-Pick Specific {{ 'Student(s)' if entity == 'student' else 'Teacher(s)' }} (Single or Group)</option>
+        </select>
+      </div>
+
+      <div id="psFilterBox" style="display:none;margin-top:8px;">
+        <div class="as-form-grid" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));">
+          {% if entity == 'student' %}
+          <div class="as-field">
+            <label>{{ cfg.CLASS_LABEL }}</label>
+            <select name="school_class">
+              <option value="">All Classes</option>
+              {% for c in db_classes %}<option value="{{ c }}" {{ 'selected' if cls_filter == c else '' }}>{{ c }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="as-field">
+            <label>{{ cfg.GROUP_LABEL }}</label>
+            <select name="batch">
+              <option value="">All Batches</option>
+              {% for b in db_batches %}<option value="{{ b }}" {{ 'selected' if batch_filter == b else '' }}>{{ b }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="as-field">
+            <label>Gender</label>
+            <select name="gender">
+              {% for g in ('All', 'Male', 'Female', 'Other') %}<option value="{{ g }}" {{ 'selected' if gender_filter == g else '' }}>{{ g }}</option>{% endfor %}
+            </select>
+          </div>
+          {% else %}
+          <div class="as-field">
+            <label>Subject</label>
+            <select name="subject">
+              <option value="">All Subjects</option>
+              {% for s in db_subjects %}<option value="{{ s }}" {{ 'selected' if subject_filter == s else '' }}>{{ s }}</option>{% endfor %}
+            </select>
+          </div>
+          {% endif %}
+          <div class="as-field">
+            <label>Status</label>
+            <select name="status">
+              {% for st in (('Active','Inactive','Pending','All') if entity == 'student' else ('Active','Inactive','Left','Pending','All')) %}
+              <option value="{{ st }}" {{ 'selected' if status_filter == st else '' }}>{{ st }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div id="psPickBox" style="display:none;margin-top:10px;">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
+          <input type="text" id="psPickSearch" placeholder="Filter list by name, adm no, class, subject..." oninput="psFilterPickList()" style="flex:1;min-width:180px;" />
+          <button type="button" class="as-btn as-btn-outline as-btn-sm" onclick="psSelectVisible(true)">Select Visible</button>
+          <button type="button" class="as-btn as-btn-outline as-btn-sm" onclick="psSelectVisible(false)">Clear All</button>
+          <span class="as-badge as-badge-info" id="psPickedCount">0 picked</span>
+        </div>
+        <div id="psPickList" style="max-height:280px;overflow-y:auto;border:1px solid var(--border-subtle);border-radius:10px;padding:6px;background:var(--bg-surface-alt);">
+          {% if entity == 'student' %}
+            {% for s in students_min %}
+            <label class="ps-pick-item" data-search="{{ (s.name ~ ' ' ~ (s.admission_number or '') ~ ' ' ~ (s.roll_number or '') ~ ' ' ~ (s.school_class or '') ~ ' ' ~ (s.batch or ''))|lower }}" style="display:flex;align-items:center;gap:8px;padding:5px 8px;border-bottom:1px solid var(--border-subtle);cursor:pointer;font-size:0.84rem;">
+              <input type="checkbox" name="ids" value="{{ s.id }}" {{ 'checked' if s.id in pre_ids else '' }} onchange="psUpdateCount()" />
+              <span style="flex:1;"><strong>{{ s.name }}</strong> <small style="color:var(--as-muted);">· Adm {{ s.admission_number or '-' }} · Roll {{ s.roll_number or '-' }} · {{ s.school_class or '-' }}/{{ s.batch or '-' }}</small></span>
+              <span class="as-badge as-badge-{{ 'success' if s.status == 'Active' else 'warning' }}" style="font-size:0.68rem;">{{ s.status }}</span>
+            </label>
+            {% endfor %}
+          {% else %}
+            {% for t in teachers_min %}
+            <label class="ps-pick-item" data-search="{{ (t.full_name ~ ' ' ~ (t.username or '') ~ ' ' ~ (t.subject or '') ~ ' ' ~ (t.qualification or ''))|lower }}" style="display:flex;align-items:center;gap:8px;padding:5px 8px;border-bottom:1px solid var(--border-subtle);cursor:pointer;font-size:0.84rem;">
+              <input type="checkbox" name="ids" value="{{ t.id }}" {{ 'checked' if t.id in pre_ids else '' }} onchange="psUpdateCount()" />
+              <span style="flex:1;"><strong>{{ t.full_name }}</strong> <small style="color:var(--as-muted);">· {{ t.subject or 'General' }}{% if t.qualification %} · {{ t.qualification }}{% endif %}</small></span>
+              <span class="as-badge as-badge-{{ 'success' if t.status == 'Active' else 'warning' }}" style="font-size:0.68rem;">{{ t.status }}</span>
+            </label>
+            {% endfor %}
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="as-form-grid" style="margin-top:12px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));">
+        <div class="as-field">
+          <label>Sort Order</label>
+          <select name="sort_by">
+            {% if entity == 'student' %}
+            <option value="roll">Class / Batch / Roll No</option>
+            <option value="name">Alphabetical (Name)</option>
+            <option value="admission_number">Admission Number</option>
+            <option value="admission_date">Newest Admission</option>
+            {% else %}
+            <option value="name">Alphabetical (Name)</option>
+            <option value="subject">Primary Subject</option>
+            <option value="joining_date">Newest Joined</option>
+            <option value="status">Status</option>
+            {% endif %}
+          </select>
+        </div>
+        <div class="as-field">
+          <label>Custom Heading (Optional)</label>
+          <input name="title" placeholder="{{ 'e.g. Class 10 Morning Sign-In Sheet' if entity == 'student' else 'e.g. Active Faculty Directory 2026' }}" maxlength="90" />
+        </div>
+      </div>
+    </div>
+
+    <!-- Step 2: Layout & Compactness -->
+    <div class="as-card" style="margin-bottom:16px;">
+      <h2 style="margin-top:0;">2. Layout &amp; Compactness (Fit More Per Page)</h2>
+      <div class="as-form-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));">
+        <div class="as-field">
+          <label>Layout Style</label>
+          <select name="layout" id="psLayout">
+            <option value="table" selected>Compact Table / Roster (30–55 rows/page)</option>
+            <option value="cards">Multi-Up Profile Cards (4–9 cards/page)</option>
+            <option value="dossier">Compact Dossier Sheets (4-col KV grid)</option>
+          </select>
+        </div>
+        <div class="as-field">
+          <label>Density</label>
+          <select name="density" id="psDensity">
+            <option value="ultra">Ultra-Compact (Max Data / Tiny Margins)</option>
+            <option value="compact" selected>Compact (Recommended Default)</option>
+            <option value="standard">Standard (Readable)</option>
+          </select>
+        </div>
+        <div class="as-field">
+          <label>Page Orientation</label>
+          <select name="orientation" id="psOrientation">
+            <option value="auto" selected>Auto (Landscape if 7+ columns)</option>
+            <option value="portrait">A4 Portrait</option>
+            <option value="landscape">A4 Landscape</option>
+          </select>
+        </div>
+        <div class="as-field">
+          <label>Header Banner</label>
+          <select name="header_mode" id="psHeader">
+            <option value="full" selected>Full Branded (Compact)</option>
+            <option value="minimal">Minimal 1-Line Bar</option>
+            <option value="none">None (Maximum Space)</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:0.84rem;">
+        <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" name="show_serial" value="1" checked /> Serial # column</label>
+        <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" name="compact_empty" value="1" checked /> Hide empty fields in Cards/Dossier</label>
+        <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" name="include_photo" value="1" /> Include Photo Thumbnail (Cards/Dossier)</label>
+      </div>
+
+      <h3 style="margin:14px 0 8px;font-size:0.9rem;">⚡ One-Click Presets</h3>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        {% if entity == 'student' %}
+        <button type="button" class="as-btn as-btn-outline as-btn-sm" onclick="psApplyPreset(['roll_number','admission_number','name','school_class','batch','signature_col'],'table','ultra','portrait','minimal')">Sign-In Sheet</button>
+        <button type="button" class="as-btn as-btn-outline as-btn-sm" onclick="psApplyPreset(['roll_number','admission_number','name','father_name','gender','school_class','batch','phone','address','status'],'table','ultra','landscape','minimal')">Ultra-Dense Roster</button>
+        <button type="button" class="as-btn as-btn-outline as-btn-sm" onclick="psApplyPreset(['roll_number','name','school_class','batch','father_name','phone','emergency_phone','email'],'table','compact','landscape','full')">Contact Sheet</button>
+        <button type="button" class="as-btn as-btn-outline as-btn-sm" onclick="psApplyPreset(['roll_number','admission_number','name','school_class','batch','monthly_fee','bus_info','fee_summary','att_summary'],'table','compact','landscape','full')">Fees &amp; Attendance</button>
+        <button type="button" class="as-btn as-btn-outline as-btn-sm" onclick="psApplyPreset(['admission_number','roll_number','name','father_name','gender','dob','school_class','batch','phone','address','att_summary','fee_summary','status'],'cards','compact','portrait','minimal')">Profile Cards</button>
+        {% else %}
+        <button type="button" class="as-btn as-btn-outline as-btn-sm" onclick="psApplyPreset(['full_name','subject','qualification','phone','status','signature_col'],'table','compact','portrait','minimal')">Staff Sign-In Sheet</button>
+        <button type="button" class="as-btn as-btn-outline as-btn-sm" onclick="psApplyPreset(['full_name','subject','qualification','class_assignments','phone','email','joining_date','status'],'table','ultra','landscape','minimal')">Ultra-Dense Directory</button>
+        <button type="button" class="as-btn as-btn-outline as-btn-sm" onclick="psApplyPreset(['full_name','subject','class_assignments','permissions','status'],'table','compact','landscape','full')">Permissions Matrix</button>
+        <button type="button" class="as-btn as-btn-outline as-btn-sm" onclick="psApplyPreset(['full_name','subject','joining_date','salary_amount','att_summary','payout_summary','status'],'table','compact','landscape','full')">Salary &amp; Payouts</button>
+        <button type="button" class="as-btn as-btn-outline as-btn-sm" onclick="psApplyPreset(['full_name','subject','qualification','phone','email','address','class_assignments','permissions','salary_amount','att_summary','payout_summary'],'dossier','compact','portrait','minimal')">Compact Dossier</button>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 3: Field Selector -->
+  <div class="as-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+      <h2 style="margin:0;">3. Select Exact Details / Columns to Print</h2>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="as-btn as-btn-outline as-btn-sm" onclick="psToggleFields('all')">Check All</button>
+        <button type="button" class="as-btn as-btn-outline as-btn-sm" onclick="psToggleFields('none')">Clear All</button>
+        <button type="button" class="as-btn as-btn-outline as-btn-sm" onclick="psToggleFields('default')">Defaults</button>
+      </div>
+    </div>
+    <p style="font-size:0.8rem;color:var(--as-muted);margin:0 0 10px;">🛡️ Privacy Note: Female students' phone/email and all Aadhaar / 12-digit ID numbers are automatically masked in custom prints and PDFs.</p>
+
+    {% set field_list = student_fields if entity == 'student' else teacher_fields %}
+    {% set cats = field_list | map(attribute='category') | unique | list %}
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;">
+      {% for cat in cats %}
+      <div style="border:1px solid var(--border-subtle);border-radius:10px;padding:10px;background:var(--bg-surface-alt);">
+        <div style="font-size:0.78rem;font-weight:800;text-transform:uppercase;color:var(--primary);margin-bottom:6px;">{{ cat }}</div>
+        {% for f in field_list if f.category == cat %}
+        <label style="display:flex;align-items:center;gap:7px;padding:3px 0;font-size:0.84rem;cursor:pointer;">
+          <input type="checkbox" class="ps-field-cb" name="fields" value="{{ f.key }}" data-default="{{ '1' if f.default else '0' }}" {{ 'checked' if f.default else '' }} />
+          <span>{{ f.label }}</span>
+        </label>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;padding-top:12px;border-top:1px solid var(--border-subtle);">
+      <button type="submit" name="output" value="pdf" class="as-btn as-btn-primary">📄 Generate Compact PDF</button>
+      <button type="submit" name="output" value="html" class="as-btn as-btn-secondary">🖨️ Open Print Preview (HTML)</button>
+      <span id="psFieldCount" style="align-self:center;font-size:0.82rem;color:var(--as-muted);"></span>
+    </div>
+  </div>
+</form>
+
+<script>
+function psSyncScope() {
+  var sc = document.getElementById('psScope').value;
+  document.getElementById('psFilterBox').style.display = (sc === 'filter' || sc === 'class') ? 'block' : 'none';
+  document.getElementById('psPickBox').style.display = (sc === 'selected') ? 'block' : 'none';
+}
+function psFilterPickList() {
+  var q = (document.getElementById('psPickSearch').value || '').toLowerCase().trim();
+  document.querySelectorAll('#psPickList .ps-pick-item').forEach(function(el) {
+    el.style.display = (!q || (el.getAttribute('data-search') || '').indexOf(q) !== -1) ? 'flex' : 'none';
+  });
+}
+function psSelectVisible(checked) {
+  document.querySelectorAll('#psPickList .ps-pick-item').forEach(function(el) {
+    if (el.style.display !== 'none') {
+      var cb = el.querySelector('input[type="checkbox"]');
+      if (cb) cb.checked = checked;
+    }
+  });
+  psUpdateCount();
+}
+function psUpdateCount() {
+  var n = document.querySelectorAll('#psPickList input[type="checkbox"]:checked').length;
+  var el = document.getElementById('psPickedCount');
+  if (el) el.textContent = n + ' picked';
+}
+function psUpdateFieldCount() {
+  var n = document.querySelectorAll('.ps-field-cb:checked').length;
+  var el = document.getElementById('psFieldCount');
+  if (el) el.textContent = n + ' field(s) selected';
+}
+function psToggleFields(mode) {
+  document.querySelectorAll('.ps-field-cb').forEach(function(cb) {
+    if (mode === 'all') cb.checked = true;
+    else if (mode === 'none') cb.checked = false;
+    else cb.checked = (cb.getAttribute('data-default') === '1');
+  });
+  psUpdateFieldCount();
+}
+function psApplyPreset(keys, layout, density, ori, hdr) {
+  document.querySelectorAll('.ps-field-cb').forEach(function(cb) { cb.checked = keys.indexOf(cb.value) !== -1; });
+  document.getElementById('psLayout').value = layout;
+  document.getElementById('psDensity').value = density;
+  document.getElementById('psOrientation').value = ori;
+  document.getElementById('psHeader').value = hdr;
+  psUpdateFieldCount();
+}
+document.querySelectorAll('.ps-field-cb').forEach(function(cb) { cb.addEventListener('change', psUpdateFieldCount); });
+psSyncScope();
+psUpdateCount();
+psUpdateFieldCount();
+</script>
+{% endblock %}

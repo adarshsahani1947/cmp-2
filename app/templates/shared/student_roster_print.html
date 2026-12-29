@@ -4,18 +4,19 @@
 <style>
   @media print {
     * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-    @page { size: A4 portrait; margin: 10mm; }
-    .as-container { max-width: 100% !important; padding: 0 !important; margin: 0 !important; }
-    .as-card { box-shadow: none !important; border: none !important; padding: 0 !important; }
+    @page { size: A4 portrait; margin: 6mm; }
+    .as-container, .cmp-content, .cmp-main-wrap { max-width: 100% !important; padding: 0 !important; margin: 0 !important; }
+    .as-card { box-shadow: none !important; border: none !important; padding: 0 !important; margin: 0 !important; }
+    thead { display: table-header-group; }
   }
   .as-roster-hdr {
-    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
     background: linear-gradient(135deg, #0284c7, #0369a1); color: #fff;
-    padding: 14px 18px; border-radius: 12px; margin-bottom: 14px;
+    padding: 7px 11px; border-radius: 7px; margin-bottom: 7px;
   }
-  .as-roster-tbl { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-  .as-roster-tbl th { background: #0c4a6e; color: #fff; padding: 8px 8px; text-align: left; font-size: 0.78rem; text-transform: uppercase; }
-  .as-roster-tbl td { padding: 7px 8px; border-bottom: 1px solid #cbd5e1; }
+  .as-roster-tbl { width: 100%; border-collapse: collapse; font-size: 0.72rem; line-height: 1.22; }
+  .as-roster-tbl th { background: #0c4a6e; color: #fff; padding: 4px 5px; text-align: left; font-size: 0.67rem; text-transform: uppercase; border: 1px solid #0369a1; }
+  .as-roster-tbl td { padding: 3px 5px; border: 1px solid #cbd5e1; vertical-align: top; }
   .as-roster-tbl tbody tr:nth-child(even) { background: #e8f4fd; }
   .as-roster-tbl tbody tr:nth-child(odd) { background: #ffffff; }
 </style>
@@ -26,8 +27,9 @@
     <h1>🖨️ Printable Student Roster (All {{ students|length }} Records — Unpaginated)</h1>
     <p class="as-page-sub">Scope: <strong>{{ scope_label }}</strong> &bull; Female contacts masked &bull; Usernames omitted.</p>
   </div>
-  <div style="display:flex;gap:8px;">
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
     <button type="button" class="as-btn as-btn-primary" onclick="window.print()">🖨️ Print Full Roster</button>
+    <a class="as-btn as-btn-secondary" href="{{ url_for('admin.admin_print_studio', entity='student', school_class=request.args.get('school_class', ''), batch=request.args.get('batch', ''), status=request.args.get('status', 'Active')) }}">🧩 Customize Columns / Compact PDF</a>
     <a class="as-btn as-btn-outline" href="{{ url_for('admin.admin_student_hub') }}">&larr; Student Hub</a>
   </div>
 </div>

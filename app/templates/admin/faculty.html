@@ -7,6 +7,7 @@
     <p class="as-page-sub">Register faculty, assign Class Teachers by Class/Batch or Teacher Name, and manage granular permissions on demand.</p>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <a class="as-btn as-btn-outline" href="{{ url_for('admin.admin_print_studio', entity='teacher') }}">🧩 Print Faculty</a>
     <button type="button" class="as-btn as-btn-primary" id="asBtnToggleRegFaculty" onclick="asToggleFacultyPanel('asRegFacultyPanel', this)">➕ Register New Faculty 👨‍🏫</button>
     <button type="button" class="as-btn as-btn-secondary" id="asBtnToggleCTAssign" onclick="asToggleFacultyPanel('asCTAssignPanel', this)">🏫 Assign Class Teacher</button>
   </div>
@@ -220,10 +221,18 @@
     </div>
   {% endif %}
 
+  <div id="asFacSelBar" style="display:none;margin-bottom:12px;padding:8px 12px;background:var(--primary-soft);border:1px solid #bae6fd;border-radius:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+    <span style="font-size:0.84rem;font-weight:700;color:#0c4a6e;"><span id="asFacSelCount">0</span> faculty member(s) selected</span>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button type="button" class="as-btn as-btn-primary as-btn-sm" onclick="asPrintSelectedFaculty()">🧩 Custom Print / PDF Selected</button>
+    </div>
+  </div>
+
   <div class="as-table-wrap">
     <table class="as-table">
       <thead>
         <tr>
+          <th style="width:32px;"><input type="checkbox" id="asFacSelAll" title="Select All on Page" onchange="asToggleAllFacSel(this.checked)" /></th>
           <th>Faculty</th>
           <th>Subject &amp; Contact</th>
           <th>Status</th>
@@ -233,7 +242,13 @@
       <tbody>
         {% for t in teachers %}
         <tr>
-          <td><strong>{{ t.full_name }}</strong><br><small>@{{ t.username }}</small></td>
+          <td><input type="checkbox" class="as-fac-cb" value="{{ t.id }}" onchange="asUpdateFacSelBar()" /></td>
+          <td>
+            <strong>{{ t.full_name }}</strong><br><small>@{{ t.username }}</small>
+            <div style="margin-top:5px;">
+              <a class="as-btn as-btn-outline as-btn-sm" href="{{ url_for('admin.admin_print_studio', entity='teacher', scope='selected', ids=t.id) }}">🖨️ Print</a>
+            </div>
+          </td>
           <td>{{ t.subject }}<br><small>📱 {{ t.phone|format_mobile10 or '-' }}</small>{% if t.national_id %}<br><small>🪪 <code>{{ t.national_id|format_aadhaar }}</code></small>{% endif %}</td>
           <td>
             <span class="as-badge as-badge-{{ 'success' if t.status == 'Active' else 'warning' }}">{{ t.status }}</span>
@@ -273,7 +288,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="4" style="text-align:center;color:var(--as-muted);">No faculty matched your filter.</td></tr>
+        <tr><td colspan="5" style="text-align:center;color:var(--as-muted);">No faculty matched your filter.</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -287,6 +302,22 @@ function asToggleFacultyPanel(panelId) {
   var el = document.getElementById(panelId);
   if (!el) return;
   el.style.display = (el.style.display === "none" || !el.style.display) ? "block" : "none";
+}
+function asToggleAllFacSel(checked) {
+  document.querySelectorAll(".as-fac-cb").forEach(function(cb){ cb.checked = checked; });
+  asUpdateFacSelBar();
+}
+function asUpdateFacSelBar() {
+  var cbs = Array.prototype.slice.call(document.querySelectorAll(".as-fac-cb:checked"));
+  var bar = document.getElementById("asFacSelBar");
+  var cnt = document.getElementById("asFacSelCount");
+  if (cnt) cnt.textContent = String(cbs.length);
+  if (bar) bar.style.display = cbs.length ? "flex" : "none";
+}
+function asPrintSelectedFaculty() {
+  var ids = Array.prototype.slice.call(document.querySelectorAll(".as-fac-cb:checked")).map(function(cb){ return cb.value; });
+  if (!ids.length) return;
+  window.location.href = "{{ url_for('admin.admin_print_studio') }}?entity=teacher&scope=selected&ids=" + encodeURIComponent(ids.join(","));
 }
 function asSwitchCTMode(mode) {
   var fClass = document.getElementById("asCtFormByClass");
