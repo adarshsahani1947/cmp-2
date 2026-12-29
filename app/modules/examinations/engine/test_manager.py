@@ -878,38 +878,3 @@ def list_tests_for_student(user_role: str, user_id: int) -> Dict[str, Any]:
         "practice": practice,
         "previous_attempts": all_attempts[:30],
     }
-
-
-def attach_questions_to_test(
-    test_id: int,
-    question_ids: List[int],
-    actor_role: str,
-    actor_id: int,
-) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
-    """Append newly imported questions to an existing mock test and recalculate totals."""
-    existing = get_test(test_id, include_questions=False, include_answers=False)
-    if not existing:
-        return None, "Target mock test not found."
-    if not can_manage_resource(actor_role, actor_id, existing["created_by_role"], existing["created_by_id"]):
-        return None, "You do not have permission to modify this mock test."
-    clean_ids = [int(qid) for qid in (question_ids or []) if str(qid).isdigit() and int(qid) > 0]
-    if not clean_ids:
-        return existing, None
-    with db_transaction() as conn:
-        max_ord = int(
-            conn.execute(
-                "SELECT COALESCE(MAX(question_order), 0) FROM mock_test_questions WHERE test_id = ?",
-                (int(test_id),),
-            ).fetchone()[0]
-        )
-        for offset, qid in enumerate(clean_ids, start=1):
-            conn.execute(
-                """
-                INSERT OR IGNORE INTO mock_test_questions (
-                    test_id, section_id, question_id, question_order
-                ) VALUES (?, NULL, ?, ?)
-                """,
-                (int(test_id), qid, max_ord + offset),
-            )
-        _recalculate_test_totals(conn, int(test_id))
-    return get_test(int(test_id), include_questions=False, include_answers=False), None

@@ -1,6 +1,8 @@
 # PythonAnywhere Fresh Account Setup Guide (No Virtualenv)
 
-Deploy **Coaching Management Portal (`v1.0.0`)** on a brand-new PythonAnywhere account **without creating a virtualenv**. Every package installs cleanly into your user site-packages (`~/.local/lib/python3.X/site-packages`).
+> **⚠️ Non-Production Notice:** **Coaching Management Portal (`v0.1.0-alpha`)** is an initial alpha release — use for evaluation and controlled pilots only, not unrestricted production deployment.
+
+Deploy **Coaching Management Portal (`v0.1.0-alpha`)** on a brand-new PythonAnywhere account **without creating a virtualenv**. Every package installs cleanly into your user site-packages (`~/.local/lib/python3.X/site-packages`).
 
 > **Important:** Make sure the **Python version** selected in the PythonAnywhere **Web** tab matches the `python3 --version` output in your **Bash console** (for example, both Python `3.10` or both Python `3.11`).
 
@@ -40,7 +42,7 @@ pip3 install --user --no-cache-dir -r requirements.txt
 python3 install.py
 ```
 On PythonAnywhere, `install.py` automatically detects production mode and will:
-1. Verify writable storage folders (`storage/logs`, `storage/private_docs`, `storage/office_receipts`, `app/static/uploads/photos`).
+1. Verify writable storage folders (`storage/logs`, `storage/private_docs`, `storage/private_photos`, `storage/office_receipts`).
 2. Prompt you for your institute name, admin username, admin email, strong password (`>= 10` characters, non-predictable), and developer username/password (or press Enter to auto-generate one).
 3. Generate `config/institute.cfg` and `config/secrets.cfg` with strong random `FLASK_SECRET_KEY` and `MASTER_KEY`.
 4. Initialize **both** SQLite databases:

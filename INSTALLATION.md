@@ -1,6 +1,8 @@
-# Installation & Deployment Guide — Coaching Management Portal (`v1.0.0`)
+# Installation & Deployment Guide — Coaching Management Portal (`v0.1.0-alpha`)
 
-This guide covers deploying **Coaching Management Portal v1.0.0** on:
+> **⚠️ Non-Production Notice:** This is an **initial alpha release (`v0.1.0-alpha`)**, intended for evaluation, local testing, and controlled pilots — **not** unrestricted production use.
+
+This guide covers setting up **Coaching Management Portal v0.1.0-alpha** on:
 1. **PythonAnywhere**
 2. **Linux VPS / Cloud Server (Gunicorn + Nginx + systemd)**
 3. **Local Machine (Windows PowerShell, macOS, Linux)**
@@ -10,7 +12,7 @@ This guide covers deploying **Coaching Management Portal v1.0.0** on:
 ## Prerequisites
 - **Python 3.10+** (3.11 or 3.12 recommended)
 - `git` and `pip`
-- Writable disk space for SQLite databases (`storage/`) and uploads (`app/static/uploads/`)
+- Writable disk space for SQLite databases and private storage (`storage/`)
 
 ---
 
@@ -31,7 +33,7 @@ pip3 install --user --no-cache-dir -r requirements.txt
 python3 install.py
 ```
 The installer will:
-- Verify writable runtime folders (`storage/logs`, `storage/private_docs`, `storage/office_receipts`, `app/static/uploads/photos`)
+- Verify writable runtime folders (`storage/logs`, `storage/private_docs`, `storage/private_photos`, `storage/office_receipts`)
 - Generate `config/institute.cfg` and `config/secrets.cfg` with strong random `FLASK_SECRET_KEY` and `MASTER_KEY`
 - Initialize **both** databases: `storage/as_institute.sqlite3` and `storage/as_exams.sqlite3`
 - Seed your initial **Administrator** and **Developer** accounts with hashed passwords

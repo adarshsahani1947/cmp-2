@@ -187,8 +187,8 @@ def test_open_redirect_and_static_v_mtime(qa_env):
     assert r.status_code in (301, 302)
     assert "evil.example" not in (r.headers.get("Location") or "")
 
-    # static_v appends file mtime suffix (e.g. ?v=1.0.0.<int>)
+    # static_v appends file mtime suffix (e.g. ?v=0.1.0-alpha.<int>)
     r_home = client.get("/login")
     html = r_home.data.decode("utf-8")
     assert "components/ui.css?v=" in html
-    assert "components/ui.css?v=1.0.0." in html
+    assert "components/ui.css?v=0.1.0-alpha." in html

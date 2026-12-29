@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "coaching-management-portal"
-version = "1.0.0"
-description = "Coaching Management Portal v1.0.0 (Flask, Unified CBT Exam Engine, 5-Digit Admission IDs, Live GK AI, Same-Line Seating, QR Receipts & WhatsApp Sharing)"
+version = "0.1.0-alpha"
+description = "Coaching Management Portal v0.1.0-alpha (Initial Release — Not Production-Ready). Flask, Dual-SQLite CBT Exam Engine, 5-Digit Admission IDs, Hybrid AI Assistant, Seating Plans, QR Receipts & WhatsApp Sharing."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

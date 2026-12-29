@@ -101,7 +101,7 @@
     var stemFigs = figs.filter(function (f) { return !f.placement || f.placement === 'question' || f.placement === 'passage'; });
     if (stemFigs.length) {
       stemFigs.forEach(function (f) {
-        var src = safeUrl(f.src || f.figure_src);
+        var src = safeUrl(f.image_url || f.src || f.figure_src);
         if (!src) return;
         var cap = (activeLang === 'hi' && f.caption_hi) ? f.caption_hi : (f.caption_en || f.alt_text || '');
         html += '<figure class="cbt-qfig"><img class="cbt-qimg" src="' + esc(src) + '" alt="' + esc(f.alt_text || 'Question diagram') + '" />';
@@ -455,6 +455,14 @@
   bind('solMobilePalBtn', 'click', function () {
     var ws = document.getElementById('solWorkspace');
     if (ws) ws.classList.toggle('is-mobile-palette-open');
+  });
+  bind('solPalBackdrop', 'click', function () {
+    var ws = document.getElementById('solWorkspace');
+    if (ws) ws.classList.remove('is-mobile-palette-open');
+  });
+  bind('solPalCloseBtn', 'click', function () {
+    var ws = document.getElementById('solWorkspace');
+    if (ws) ws.classList.remove('is-mobile-palette-open');
   });
   bind('solOpenPaperBtn', 'click', function () {
     var list = document.getElementById('solPaperList');

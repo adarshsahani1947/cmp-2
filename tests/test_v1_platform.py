@@ -57,7 +57,7 @@ def test_version_robots_manifest_and_guest_telemetry_headers(v3_env):
     app, _main_db, _exam_db = v3_env
     from app.version import APP_VERSION
 
-    assert APP_VERSION == "1.0.0"
+    assert APP_VERSION == "0.1.0-alpha"
 
     c = app.test_client()
     h = c.get("/health")

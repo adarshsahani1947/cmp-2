@@ -103,16 +103,16 @@ def test_appearance_allowlist_blocks_injection(app):
             },
             updated_by="test:admin",
         )
-        assert saved["theme_mode"] == "original"
-        assert saved["theme_preset"] == "sky"
+        assert saved["theme_mode"] == "light"
+        assert saved["theme_preset"] == "indigo"
         assert saved["theme_primary"].startswith("#") and len(saved["theme_primary"]) == 7
         assert saved["theme_font"] == "system"
-        assert saved["theme_radius"] == "14"
+        assert saved["theme_radius"] == "16"
         assert saved["theme_spacing"] == "comfortable"
         assert saved["theme_sidebar_state"] == "expanded"
 
         loaded = get_institute_appearance()
-        assert loaded["theme_preset"] == "sky"
+        assert loaded["theme_preset"] == "indigo"
 
 
 def test_server_side_single_device_session_tracking(app):

@@ -722,7 +722,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Seed load-test students, faculty, exams, and CBT mock tests.")
     parser.add_argument("--students", type=int, default=1050, help="Target total active students (default: 1050)")
     parser.add_argument("--teachers", type=int, default=55, help="Target total active teachers (default: 55)")
+    parser.add_argument("--allow-prod-seed", action="store_true", help="Explicitly allow running in AS_ENV=production")
     args = parser.parse_args()
+
+    env_name = (os.environ.get("AS_ENV") or os.environ.get("APP_ENV") or "development").strip().lower()
+    if env_name == "production" and not args.allow_prod_seed:
+        print("Refusing to run demo/load-test seeder when AS_ENV=production. Pass --allow-prod-seed to override.", file=sys.stderr)
+        return 2
 
     t0 = datetime.now()
     m_res = seed_main_db(max(1, args.students), max(1, args.teachers))
@@ -733,8 +739,7 @@ def main() -> int:
     print(f"Elapsed: {elapsed:.2f}s")
     print("Main DB:", json.dumps(m_res))
     print("Exam DB:", json.dumps(e_res))
-    print("Demo Student Password: Student@2026 (usernames: s26001, s26002, ...)")
-    print("Demo Faculty Password: Teacher@2026 (usernames: fac_001, fac_002, ...)")
+    print("Note: Demo accounts created for non-production testing only. Change default credentials immediately.")
     return 0
 
 

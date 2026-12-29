@@ -33,9 +33,9 @@ def test_four_role_simultaneous_session_isolation(sec_app):
     with c_teacher.session_transaction() as s:
         s.update({"role": "teacher", "teacher_id": 202, "last_active_ts": 9999999999.0})
     with c_admin.session_transaction() as s:
-        s.update({"role": "admin", "admin_id": 1, "last_active_ts": 9999999999.0})
+        s.update({"role": "admin", "admin_logged_in": True, "admin_id": 1, "last_active_ts": 9999999999.0})
     with c_dev.session_transaction() as s:
-        s.update({"role": "developer", "dev_id": 1, "last_active_ts": 9999999999.0})
+        s.update({"role": "developer", "developer_logged_in": True, "developer_id": 1, "last_active_ts": 9999999999.0})
 
     # Verify /api/session-status returns each client's EXACT role without bleed
     assert c_student.get("/api/session-status").get_json()["role"] == "student"
